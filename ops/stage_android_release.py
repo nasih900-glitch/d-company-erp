@@ -562,8 +562,10 @@ def _inspect_running_release(payload: dict[str, Any]) -> dict[str, Any]:
     if version == "3.1.81" or code == 88:
         raise AndroidReleaseStagingError("Build 88 did not pass the release gates")
     if version == "3.1.82" or code == 89:
-        if version != "3.1.82" or type(code) is not int or code != 89:
-            raise AndroidReleaseStagingError("Build 89 staging requires its exact Android version pair")
+        raise AndroidReleaseStagingError("Build 89 did not pass the release gates")
+    if version == "3.1.83" or code == 90:
+        if version != "3.1.83" or type(code) is not int or code != 90:
+            raise AndroidReleaseStagingError("Build 90 staging requires its exact Android version pair")
     if version == "3.1.80" or code == 87:
         raise AndroidReleaseStagingError("Build 87 is a superseded unsigned candidate")
     if version == "3.1.65" or code == 72:
@@ -597,7 +599,7 @@ def _inspect_running_release(payload: dict[str, Any]) -> dict[str, Any]:
     if version == "3.1.79" or code == 86:
         if version != "3.1.79" or type(code) is not int or code != 86:
             raise AndroidReleaseStagingError("Build 86 staging requires its exact Android version pair")
-    if code in (86, 89):
+    if code in (86, 90):
         try:
             verifier = Path(__file__).resolve().parents[1] / "infra/scripts/verify-build72-upgrade-runtime.py"
             project, expected, redis, receipt_digest = run_path(str(verifier))["staging_identity"](

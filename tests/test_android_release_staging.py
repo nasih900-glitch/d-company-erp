@@ -1335,9 +1335,13 @@ class AndroidReleaseStagingTest(unittest.TestCase):
         with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Build 88 did not pass the release gates"):
             staging._inspect_running_release({"version_name": "3.1.81", "version_code": 88})
 
-    def test_build89_requires_exact_version_pair_before_runtime_inspection(self):
+    def test_build89_cannot_stage_after_failed_release_checks(self):
+        with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Build 89 did not pass the release gates"):
+            staging._inspect_running_release({"version_name": "3.1.82", "version_code": 89})
+
+    def test_build90_requires_exact_version_pair_before_runtime_inspection(self):
         with patch.object(staging, "inspect_release_pair") as inspect:
-            for version, code in (("3.1.82", 85), ("3.1.83", 89), ("3.1.82", 89.0)):
+            for version, code in (("3.1.83", 85), ("3.1.84", 90), ("3.1.83", 90.0)):
                 with self.subTest(version=version, code=code):
                     with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair"):
                         staging._inspect_running_release(
@@ -1345,21 +1349,21 @@ class AndroidReleaseStagingTest(unittest.TestCase):
                         )
             inspect.assert_not_called()
 
-    def test_build89_staging_fails_closed_without_its_own_retained_redis_receipt(self):
-        payload = {"version_name": "3.1.82", "version_code": 89, "source_git_sha": "1" * 40}
+    def test_build90_staging_fails_closed_without_its_own_retained_redis_receipt(self):
+        payload = {"version_name": "3.1.83", "version_code": 90, "source_git_sha": "1" * 40}
         with (
             patch.object(staging, "run_path", return_value={"staging_identity": Mock(side_effect=FileNotFoundError)}) as verifier,
             patch.object(staging, "inspect_release_pair") as inspect,
         ):
-            with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Exact Build 89 deployment or retained Redis proof failed"):
+            with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Exact Build 90 deployment or retained Redis proof failed"):
                 staging._inspect_running_release(payload)
             verifier.return_value["staging_identity"].assert_called_once_with(
-                Path(staging.DEFAULT_REMOTE_ROOT), payload["source_git_sha"], build=89,
+                Path(staging.DEFAULT_REMOTE_ROOT), payload["source_git_sha"], build=90,
             )
             inspect.assert_not_called()
 
-    def test_build89_staging_checks_candidate_images_and_retains_proven_redis(self):
-        payload = {"version_name": "3.1.82", "version_code": 89, "source_git_sha": "1" * 40}
+    def test_build90_staging_checks_candidate_images_and_retains_proven_redis(self):
+        payload = {"version_name": "3.1.83", "version_code": 90, "source_git_sha": "1" * 40}
         images = {name: "sha256:" + "2" * 64 for name in ("postgres", "backend", "frontend", "caddy")}
         retained_redis = {"version_name": "3.1.64", "retained": True}
         running = {"services": {name: {"image_id": image} for name, image in images.items()}}
@@ -1369,8 +1373,8 @@ class AndroidReleaseStagingTest(unittest.TestCase):
             patch.object(staging, "inspect_release_pair", return_value=running) as inspect,
         ):
             result = staging._inspect_running_release(payload)
-        identity.assert_called_once_with(Path(staging.DEFAULT_REMOTE_ROOT), payload["source_git_sha"], build=89)
-        self.assertEqual(inspect.call_args.args[2:4], ("3.1.82", payload["source_git_sha"]))
+        identity.assert_called_once_with(Path(staging.DEFAULT_REMOTE_ROOT), payload["source_git_sha"], build=90)
+        self.assertEqual(inspect.call_args.args[2:4], ("3.1.83", payload["source_git_sha"]))
         self.assertEqual(inspect.call_args.kwargs["expected_images"], running)
         self.assertEqual(result["services"]["redis"], retained_redis)
         self.assertEqual(result["deployment_receipt_sha256"], "3" * 64)

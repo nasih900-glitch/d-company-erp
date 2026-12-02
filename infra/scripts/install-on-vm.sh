@@ -46,7 +46,7 @@ MAINTENANCE_CONFIRMED=false
 BUILD55_ACCEPTANCE_CREDENTIAL_FILE=""
 BUILD66_ACCEPTANCE_CREDENTIAL_FILE=""
 BUILD72_UPGRADE_EVIDENCE=""
-BUILD89_UPGRADE_EVIDENCE=""
+BUILD90_UPGRADE_EVIDENCE=""
 LEGACY_CODE14_REVISION=""
 LEGACY_CODE16_REVISION=""
 KNOWN_CODE14_REVISION="e5e90df5781e93681b8e9dcdd1ae9a6a5fb6a0b9"
@@ -79,11 +79,11 @@ while [ "$#" -gt 0 ]; do
       BUILD72_UPGRADE_EVIDENCE=$2
       shift 2
       ;;
-    --build89-upgrade-evidence)
-      if [ "$#" -lt 2 ] || [[ "$2" != /* ]] || [ -n "$BUILD89_UPGRADE_EVIDENCE" ]; then
-        echo "Build89 requires exactly one absolute reviewed upgrade evidence path." >&2; exit 1
+    --build90-upgrade-evidence)
+      if [ "$#" -lt 2 ] || [[ "$2" != /* ]] || [ -n "$BUILD90_UPGRADE_EVIDENCE" ]; then
+        echo "Build90 requires exactly one absolute reviewed upgrade evidence path." >&2; exit 1
       fi
-      BUILD89_UPGRADE_EVIDENCE=$2
+      BUILD90_UPGRADE_EVIDENCE=$2
       shift 2
       ;;
     --legacy-code16-revision)
@@ -166,8 +166,8 @@ refuse_unreviewed_successor() {
   fi
   # Read the executing source first: changing REPO_DIR, .env or CLI flags cannot
   # disguise this closed candidate as a historical or fresh-install release.
-  if [ "$script_version" = 3.1.82 ] && [ -z "${BUILD89_UPGRADE_EVIDENCE:-}" ]; then
-    echo "Build89 production admission is closed: the existing Redis recreation hold requires a reviewed Build86-to-Build89 transition." >&2
+  if [ "$script_version" = 3.1.83 ] && [ -z "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
+    echo "Build90 production admission is closed: the existing Redis recreation hold requires a reviewed Build86-to-Build90 transition." >&2
     return 1
   fi
   if [ "$script_version" = 3.1.79 ] && [ -z "${BUILD72_UPGRADE_EVIDENCE:-}" ]; then
@@ -186,11 +186,15 @@ refuse_unreviewed_successor() {
     echo "Build88 did not pass the release gates; this installer admits the corrected successor." >&2
     return 1
   fi
-  if [ "$repo_version" = 3.1.82 ] || [ -n "${BUILD89_UPGRADE_EVIDENCE:-}" ]; then
-    if [ "$repo_version" != 3.1.82 ] || [ "$script_version" != 3.1.82 ] || \
+  if [ "$script_version" = 3.1.82 ] || [ "$repo_version" = 3.1.82 ]; then
+    echo "Build89 did not pass the release gates; this installer admits the corrected successor." >&2
+    return 1
+  fi
+  if [ "$repo_version" = 3.1.83 ] || [ -n "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
+    if [ "$repo_version" != 3.1.83 ] || [ "$script_version" != 3.1.83 ] || \
        [ "${MAINTENANCE_CONFIRMED:-false}" != true ] || [ ! -f .env ] || [ -L .env ] || \
        [ -n "${BUILD72_UPGRADE_EVIDENCE:-}${BUILD55_ACCEPTANCE_CREDENTIAL_FILE:-}${BUILD66_ACCEPTANCE_CREDENTIAL_FILE:-}${LEGACY_CODE14_REVISION:-}${LEGACY_CODE16_REVISION:-}" ]; then
-      echo "Build89 production admission is closed: the Redis recreation hold requires its exact existing upgrade, maintenance confirmation and reviewed evidence." >&2
+      echo "Build90 production admission is closed: the Redis recreation hold requires its exact existing upgrade, maintenance confirmation and reviewed evidence." >&2
       return 1
     fi
   fi
@@ -407,7 +411,7 @@ LEDGER_PROJECTION_SQL="$CANDIDATE_BUILD_ROOT/infra/scripts/verify-build66-shift-
 BUILD66_POST_PROOF_SUCCEEDED=false
 BUILD66_APP_WRITERS_STARTED=false
 RETAINED_REDIS_TRANSITION=false
-BUILD89_SAME_SCHEMA=false
+BUILD90_SAME_SCHEMA=false
 RETAINED_REDIS_BUILD=86
 RETAINED_REDIS_EVIDENCE=""
 LEDGER_TRANSITION_OPTIONS=()
@@ -433,14 +437,14 @@ if grep -qx 'APP_VERSION=3.1.64' "$CANDIDATE_BUILD_ROOT/.env.production.example"
     fi
   done
   TYPED_LEDGER_TRANSITION=true
-elif grep -Eq '^APP_VERSION=3[.]1[.](79|82)$' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+elif grep -Eq '^APP_VERSION=3[.]1[.](79|83)$' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
   LEDGER_BUILD=Build72
   RETAINED_REDIS_EVIDENCE="$BUILD72_UPGRADE_EVIDENCE"
-  if grep -qx 'APP_VERSION=3.1.82' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
-    BUILD89_SAME_SCHEMA=true
-    LEDGER_BUILD=Build89
-    RETAINED_REDIS_BUILD=89
-    RETAINED_REDIS_EVIDENCE="$BUILD89_UPGRADE_EVIDENCE"
+  if grep -qx 'APP_VERSION=3.1.83' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+    BUILD90_SAME_SCHEMA=true
+    LEDGER_BUILD=Build90
+    RETAINED_REDIS_BUILD=90
+    RETAINED_REDIS_EVIDENCE="$BUILD90_UPGRADE_EVIDENCE"
     LEDGER_TRANSITION_OPTIONS=(--same-schema-successor)
     build86_restore_pairs="$CANDIDATE_BUILD_ROOT/backend/tests/integration/fixtures/build86_pg16_restore_catalogue_pairs.json"
     if [ ! -f "$build86_restore_pairs" ] || [ -L "$build86_restore_pairs" ]; then
@@ -550,7 +554,7 @@ wait_for_build66_owner_input() {
 capture_build66_state() {
   local container=$1 database=$2 sql=$3 output=$4
   local psql_options=()
-  if [ "$RETAINED_REDIS_TRANSITION" = true ] && [ "$BUILD89_SAME_SCHEMA" != true ] && [ "$sql" = "$BUILD55_TRANSITION_SQL" ]; then
+  if [ "$RETAINED_REDIS_TRANSITION" = true ] && [ "$BUILD90_SAME_SCHEMA" != true ] && [ "$sql" = "$BUILD55_TRANSITION_SQL" ]; then
     psql_options+=(--set=build72_grn_observation=on)
   fi
   (umask 077; docker exec -i "$container" \
@@ -1067,13 +1071,13 @@ print(json.dumps({"services": services}, sort_keys=True))
 PYPRIORIMAGES
     chmod 600 "$BUILD55_PRIOR_IMAGE_OVERRIDE"
   elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
-    if [ "$BUILD89_SAME_SCHEMA" = true ]; then
+    if [ "$BUILD90_SAME_SCHEMA" = true ]; then
       if [ "$PRIOR_REVISION" != 88f6c94c10065206c7433bf42b90b84fe254ca1e ] || \
          [ "$PRIOR_APP_VERSION" != 3.1.79 ] || [ "$PRIOR_DB_HEAD" != 0105 ] || \
          [ -n "$LEGACY_MINIO_CONTAINER" ] || [ "${#EXPECTED_SERVICES[@]}" -ne 5 ] || \
          [ "${#RUNNING_CONTAINER_IDS[@]}" -ne 5 ] || \
          ! git diff --quiet "$PRIOR_REVISION" "$CURRENT_REVISION" -- backend/alembic android-native/app/schemas; then
-        echo "Build89 requires the exact Build86 runtime and unchanged PostgreSQL and Android schemas." >&2; exit 1
+        echo "Build90 requires the exact Build86 runtime and unchanged PostgreSQL and Android schemas." >&2; exit 1
       fi
     elif [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       if [ "$PRIOR_REVISION" != b9b19bd2462e0f417922849a455e12116e8207e2 ] || \
@@ -3130,7 +3134,7 @@ elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
     capture_build66_state "$BUILD66_POSTGRES" erp "$BUILD55_TRANSITION_SQL" "$UPGRADE_SNAPSHOT/build66-rebound.json"
     cmp -s "$BUILD66_PRE_STATE" "$UPGRADE_SNAPSHOT/build66-rebound.json"
     verify_build72_retained_redis
-    if [ "$BUILD89_SAME_SCHEMA" != true ]; then
+    if [ "$BUILD90_SAME_SCHEMA" != true ]; then
       BUILD72_MIGRATION_STARTED=true
       "${candidate_compose[@]}" --env-file .env run --pull never --rm --no-deps \
         --entrypoint python backend -m alembic upgrade 0105
