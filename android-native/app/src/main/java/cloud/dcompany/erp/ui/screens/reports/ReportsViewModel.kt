@@ -7,6 +7,7 @@ import cloud.dcompany.erp.DCompanyApp
 import cloud.dcompany.erp.core.auth.BranchScopeMismatchException
 import cloud.dcompany.erp.core.auth.CacheScopeLease
 import cloud.dcompany.erp.core.auth.ReportsAccess
+import cloud.dcompany.erp.core.handover.applicationCallerOperations
 import cloud.dcompany.erp.core.net.ApiClient
 import cloud.dcompany.erp.core.net.ApiException
 import cloud.dcompany.erp.core.net.CostingCoverage
@@ -142,12 +143,17 @@ internal class ReportsViewModel : ViewModel() {
         cache = RoomReportsCacheStore(app.db.reportSnapshotDao()),
     )
     private val inventoryApi = ApiClient.create<ReportsInventoryApi>()
+    private val stationHoursApi = ApiClient.create<ReportsStationHoursApi>()
+    private val stationServiceApi = ApiClient.create<ReportsStationServiceApi>()
+    private val stationServiceOperations = applicationCallerOperations()
     private val exportApi = ApiClient.create<ReportsOverviewExportApi>()
+    private val stationExportApi = ApiClient.create<ReportsStationHoursExportApi>()
     private val executor = ReportsLoadExecutor(cacheIsolation)
     private val manualAdmission = ManualBackendRequestAdmission(online = { app.connectivity.online.value })
     private val _state = MutableStateFlow(initialReportsState())
     val state: StateFlow<ReportsUiState> = _state.asStateFlow()
     val activeLease: StateFlow<CacheScopeLease?> = cacheIsolation.activeLeaseFlow
+    val stationServiceOnline: StateFlow<Boolean> = app.connectivity.online
 
     private var observedLease: CacheScopeLease? = null
     private var overviewExportJob: Job? = null
@@ -277,7 +283,7 @@ internal class ReportsViewModel : ViewModel() {
         pendingOverviewExport = request
         _state.value = _state.value.copy(
             overviewExportBusy = true,
-            overviewExportMessage = "Choose where to save the Overview CSV.",
+            overviewExportMessage = "Choose where to save the ${request.kind.label} CSV.",
             overviewExportFailed = false,
         )
         return request
@@ -319,13 +325,11 @@ internal class ReportsViewModel : ViewModel() {
                         operation = ManualBackendOperation.MANUAL_READ,
                         normal = {
                             check(current()) { "Export scope changed" }
-                            fetchReportsOverviewCsv(exportApi, request)
+                            fetchExport(request, direct = false)
                         },
                         direct = {
                             check(current()) { "Export scope changed" }
-                            fetchReportsOverviewCsv(
-                                ApiClient.createManualDirectApi(ReportsOverviewExportApi::class.java), request,
-                            )
+                            fetchExport(request, direct = true)
                         },
                     )
                 },
@@ -349,7 +353,7 @@ internal class ReportsViewModel : ViewModel() {
                 overviewExportBusy = false,
                 overviewExportFailed = result != ReportsCsvExportResult.Saved,
                 overviewExportMessage = when (result) {
-                    ReportsCsvExportResult.Saved -> "Saved current server Overview for ${request.periodStart} to ${request.periodEnd}."
+                    ReportsCsvExportResult.Saved -> "Saved ${request.kind.label} for ${request.periodStart} to ${request.periodEnd}."
                     ReportsCsvExportResult.Denied -> "CSV export access is unavailable. Overview access is being checked again."
                     is ReportsCsvExportResult.Failed -> result.message
                     ReportsCsvExportResult.Stale -> null
@@ -361,6 +365,21 @@ internal class ReportsViewModel : ViewModel() {
                 loadOverview(request.lease, app.connectivity.online.value, explicitRefresh = true)
             }
         }
+    }
+
+    private suspend fun fetchExport(
+        request: ReportsOverviewExportRequest, direct: Boolean,
+    ): ByteArray = when (request.kind) {
+        ReportsCsvKind.Overview -> fetchReportsOverviewCsv(
+            if (direct) ApiClient.createManualDirectApi(ReportsOverviewExportApi::class.java)
+            else exportApi,
+            request,
+        )
+        ReportsCsvKind.StationHours -> fetchReportsStationHoursCsv(
+            if (direct) ApiClient.createManualDirectApi(ReportsStationHoursExportApi::class.java)
+            else stationExportApi,
+            request,
+        )
     }
 
     fun selectOperationalTab(tab: ReportsOperationalTab) {
@@ -510,6 +529,58 @@ internal class ReportsViewModel : ViewModel() {
         cacheIsolation.currentLease()?.let {
             loadOverview(it, app.connectivity.online.value, explicitRefresh = true)
         }
+    }
+
+    suspend fun loadStationHours(request: ReportsStationHoursRequest): ReportsStationHoursWire {
+        fun current() = cacheIsolation.currentLease() == request.lease &&
+            _state.value.stationHoursRequest() == request
+        check(current()) { "Station hours selection changed" }
+        val result = stationHoursApi.stationHours(request.periodStart, request.periodEnd)
+        check(current()) { "Station hours selection changed" }
+        return result.validate(request)
+    }
+
+    suspend fun loadStationHistory(request: ReportsStationHistoryRequest): ReportsStationHistoryWire {
+        fun current() = cacheIsolation.currentLease() == request.report.lease &&
+            _state.value.stationHoursRequest() == request.report
+        check(current()) { "Station history selection changed" }
+        val report = request.report
+        val result = stationHoursApi.stationHistory(request.stationId, report.periodStart, report.periodEnd)
+        check(current()) { "Station history selection changed" }
+        return result.validate(request)
+    }
+
+    suspend fun loadStationService(request: ReportsStationHistoryRequest): ReportsStationServiceWire {
+        requireStationServiceScope(request)
+        val result = stationServiceApi.service(request.stationId)
+        requireStationServiceScope(request)
+        return result.validate(request)
+    }
+
+    suspend fun recordStationService(
+        request: ReportsStationHistoryRequest, key: String, previouslyServicedAt: String?,
+    ) {
+        requireStationServiceScope(request)
+        check(stationServiceOnline.value) { "Go online to record service." }
+        val scope = request.report.lease.scope
+        val capture = ReportsStationServiceCapture(
+            branchId = requireNotNull(scope.branchId),
+            userId = scope.userId,
+            terminalId = scope.terminalId,
+            previouslyServicedAt = previouslyServicedAt,
+        )
+        stationServiceOperations.run {
+            requireStationServiceScope(request)
+            val receipt = stationServiceApi.recordService(request.stationId, key, capture)
+            requireStationServiceScope(request)
+            receipt.validate(request)
+        }
+    }
+
+    private fun requireStationServiceScope(request: ReportsStationHistoryRequest) {
+        check(cacheIsolation.currentLease() == request.report.lease &&
+            _state.value.stationHoursRequest() == request.report
+        ) { "The station or workspace changed. Reopen the station details." }
     }
 
     private fun reloadSelection() {

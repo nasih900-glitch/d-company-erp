@@ -113,6 +113,7 @@ fun ReportsScreen(
     val vm: ReportsViewModel = viewModel()
     val rawState by vm.state.collectAsStateWithLifecycle()
     val activeLease by vm.activeLease.collectAsStateWithLifecycle()
+    val stationServiceOnline by vm.stationServiceOnline.collectAsStateWithLifecycle()
     val state = visibleReportsState(rawState, activeLease, access)
     LaunchedEffect(access) { vm.updateAccess(access) }
     val context = LocalContext.current
@@ -137,6 +138,9 @@ fun ReportsScreen(
         onPickQuarter = vm::setQuarter,
         onJumpToCurrent = vm::jumpToCurrent,
         onRetry = vm::retry,
+        loadStationHours = vm::loadStationHours,
+        loadStationHistory = vm::loadStationHistory,
+        stationService = ReportsStationServiceActions(stationServiceOnline, vm::loadStationService, vm::recordStationService),
         onExport = {
             vm.beginOverviewExport(access)?.let { request ->
                 try {
@@ -163,6 +167,9 @@ internal fun ReportsWorkspaceContent(
     onRetry: () -> Unit,
     onExport: () -> Unit = {},
     onOperationalTab: (ReportsOperationalTab) -> Unit = {},
+    loadStationHours: (suspend (ReportsStationHoursRequest) -> ReportsStationHoursWire)? = null,
+    loadStationHistory: (suspend (ReportsStationHistoryRequest) -> ReportsStationHistoryWire)? = null,
+    stationService: ReportsStationServiceActions? = null,
 ) {
     Column(
         Modifier
@@ -183,7 +190,7 @@ internal fun ReportsWorkspaceContent(
         )
         state.overviewExportMessage?.let { message ->
             OperationalBanner(
-                title = if (state.overviewExportFailed) "CSV export unavailable" else "Overview CSV",
+                title = if (state.overviewExportFailed) "CSV export unavailable" else "${state.csvKind().label} CSV",
                 detail = message,
                 tone = if (state.overviewExportFailed) UiTone.Warning else UiTone.Information,
                 icon = Icons.Filled.Assessment,
@@ -192,7 +199,9 @@ internal fun ReportsWorkspaceContent(
             )
         }
         when (state.surface) {
-            ReportsSurface.OVERVIEW -> key(state.operationalTab) { ReportsOperationalContent(state, onRetry) }
+            ReportsSurface.OVERVIEW -> key(state.operationalTab) {
+                ReportsOperationalContent(state, onRetry, loadStationHours, loadStationHistory, stationService)
+            }
             ReportsSurface.PNL -> {
                 CostingCoverageBanner(state)
                 Box(Modifier.fillMaxSize()) {
@@ -352,6 +361,7 @@ private fun ReportsHeading(state: ReportsUiState, onExport: () -> Unit, modifier
                 enabled = canExportReportsOverview(state, state.lease),
                 busy = state.overviewExportBusy,
                 onClick = onExport,
+                kind = state.csvKind(),
             )
         }
     }
@@ -377,6 +387,7 @@ private fun ReportsSurfaceTabs(
                 else ReportsOperationalTab.entries.firstOrNull { it.name == id }?.let(onOperationalTab)
             },
             modifier = modifier,
+            keepSelectedVisible = true,
         )
     } else {
         Spacer(modifier)

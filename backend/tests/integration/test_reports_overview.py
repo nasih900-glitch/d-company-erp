@@ -31,6 +31,7 @@ from app.models import (
     Terminal,
     User,
 )
+from app.services.audit.recorder import install_audit_listeners
 from app.services.reports.aggregator import ReportsAggregator
 
 
@@ -1060,6 +1061,8 @@ async def test_overview_v2_top_products_rank_snapshots_and_exclude_voids_and_for
 async def test_overview_v2_device_usage_exact_play_unknowns_transfers_and_scope(
     client, session, seed_owner,
 ) -> None:
+    # ASGITransport does not run the application's lifespan startup.
+    install_audit_listeners()
     company = seed_owner["company"]
     branch = seed_owner["branch"]
     terminal = seed_owner["terminal"]
@@ -1077,6 +1080,9 @@ async def test_overview_v2_device_usage_exact_play_unknowns_transfers_and_scope(
         code=f"DEV-{uuid4().hex[:6]}", name="PRIVATE DEVICE NAME", type=kind,
         rate_per_hour_minor=987_654, is_active=True,
     ) for kind in ("ps5", "ps5", "vr", "hookah", "streaming")]
+    stations[2].name = '=HYPERLINK("café")'
+    stations[3].code = " "
+    stations[3].name = " "
     session.add_all([shift, *stations])
     await session.flush()
 
@@ -1180,6 +1186,82 @@ async def test_overview_v2_device_usage_exact_play_unknowns_transfers_and_scope(
     for forbidden in ("PRIVATE", "station_id", "amount_minor", "billable_minutes",
                       str(transferred.id), str(stations[1].id)):
         assert forbidden not in serialized
+
+    station_report = await client.get(
+        "/api/v1/reports/station-hours",
+        params={"from_date": day.isoformat(), "to_date": day.isoformat()},
+        headers=_headers(seed_owner, roles=["owner"]),
+    )
+    assert station_report.status_code == 200, station_report.text
+    station_data = station_report.json()
+    assert station_data["branch_id"] == str(branch.id)
+    assert station_data["verified_play_ms"] == 20_377
+    assert station_data["verified_sessions_count"] == 23
+    assert station_data["unallocated_sessions_count"] == 3
+    by_station = {row["station_id"]: row for row in station_data["stations"]}
+    assert set(by_station) == {str(station.id) for station in stations}
+    assert by_station[str(stations[0].id)]["verified_play_ms"] == 20_377
+    assert by_station[str(stations[1].id)]["verified_sessions_count"] == 0
+    assert by_station[str(stations[4].id)]["verified_sessions_count"] == 1
+    assert by_station[str(stations[4].id)]["verified_play_ms"] == 0
+    fallback = f"Station {stations[3].id.hex[:8]}"
+    assert by_station[str(stations[3].id)]["station_name"] == fallback
+    assert by_station[str(stations[3].id)]["station_code"] == fallback
+    assert str(transferred.id) not in station_report.text
+    assert "PRIVATE FOREIGN DEVICE" not in station_report.text
+
+    station_csv = await client.get(
+        "/api/v1/reports/station-hours.csv",
+        params={"from_date": day.isoformat(), "to_date": day.isoformat()},
+        headers=_headers(seed_owner, roles=["owner"]),
+    )
+    assert station_csv.status_code == 200, station_csv.text
+    assert station_csv.headers["content-type"] == "text/csv; charset=utf-8"
+    assert station_csv.headers["cache-control"] == "no-store"
+    csv_records = list(csv.DictReader(io.StringIO(station_csv.text)))
+    assert csv_records[0]["row_type"] == "summary"
+    assert csv_records[0]["verified_play_ms"] == str(station_data["verified_play_ms"])
+    assert csv_records[0]["unallocated_sessions_count"] == "3"
+    assert {r["station_id"] for r in csv_records[1:]} == set(by_station)
+    assert all(r["branch_id"] == str(branch.id) for r in csv_records)
+    assert all(r["station_code"].startswith("'") for r in csv_records[1:])
+    assert any(r["station_name"] == "'" + stations[2].name for r in csv_records)
+    assert "PRIVATE FOREIGN DEVICE" not in station_csv.text
+
+    foreign_history = await client.get(
+        f"/api/v1/reports/station-hours/{station.id}/sessions",
+        params={"from_date": day.isoformat(), "to_date": day.isoformat()},
+        headers=_headers(seed_owner, roles=["owner"]),
+    )
+    assert foreign_history.status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_station_hours_requires_analytics_and_bounds_the_date_range(
+    client, seed_owner, monkeypatch,
+) -> None:
+    from app.core.permissions import ROLE_PERMISSIONS
+
+    monkeypatch.setitem(ROLE_PERMISSIONS, "station_hours_finance", {"finance.read"})
+    path = "/api/v1/reports/station-hours"
+    params = {"from_date": "2026-10-10", "to_date": "2026-10-10"}
+    denied = await client.get(
+        path, params=params, headers=_headers(seed_owner, roles=["station_hours_finance"]),
+    )
+    assert denied.status_code == 403, denied.text
+    monkeypatch.setitem(ROLE_PERMISSIONS, "station_hours_read_only", {"analytics.read"})
+    export_denied = await client.get(
+        path + ".csv", params=params,
+        headers=_headers(seed_owner, roles=["station_hours_read_only"]),
+    )
+    assert export_denied.status_code == 403, export_denied.text
+    too_wide = await client.get(
+        path,
+        params={**params, "to_date": "2027-10-11"},
+        headers=_headers(seed_owner, roles=["owner"]),
+    )
+    _assert_business_rule(too_wide, "report station hours range cannot exceed 366 calendar dates")
 
 
 @pytest.mark.integration

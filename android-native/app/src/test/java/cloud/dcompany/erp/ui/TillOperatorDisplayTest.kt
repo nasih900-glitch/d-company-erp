@@ -5,6 +5,10 @@ import cloud.dcompany.erp.core.auth.CacheScopeLease
 import cloud.dcompany.erp.core.auth.ErpPermission
 import cloud.dcompany.erp.core.auth.TerminalPurpose
 import cloud.dcompany.erp.core.auth.ValidatedTerminalDisplay
+import cloud.dcompany.erp.core.db.LocalShiftEntity
+import cloud.dcompany.erp.core.db.ServerOpenShiftEntity
+import cloud.dcompany.erp.core.db.ShiftResolutionPolicy
+import cloud.dcompany.erp.core.db.ShiftState
 import cloud.dcompany.erp.core.net.ApiClient
 import cloud.dcompany.erp.core.net.MeResponse
 import cloud.dcompany.erp.core.sync.RealtimeEvent
@@ -30,6 +34,17 @@ class TillOperatorDisplayTest {
     private val scope = requireNotNull(tillOperatorScope(profile, terminal, lease)).copy(shiftId = "shift")
     private fun recorded(user: String = "operator-a", name: String = "Operator A", revision: Int = 1) =
         TillOperatorRead("shift", "open", user, name, revision, "recorded")
+    private fun untracked() = TillOperatorRead("shift", "open", revision = 0, tracking = "untracked")
+    private val serverShift = ServerOpenShiftEntity(
+        terminalId = "till", serverShiftId = "shift", branchId = "branch", status = "open",
+        openingFloatMinor = 0, openedAtMillis = 1, openedByUserId = "opener", openedByName = "Opener A",
+        verifiedAtMillis = 2,
+    )
+    private val localShift = LocalShiftEntity(
+        localId = "local", serverShiftId = "shift", terminalId = "till", branchId = "branch",
+        openingFloatMinor = 0, openedAtMillis = 1, openedByUserId = "opener", openedByName = "Opener A",
+        state = ShiftState.OPEN_SYNCED,
+    )
 
     @Test
     fun `home launch hint requires exact fresh display and still current online scope`() = runBlocking {
@@ -75,21 +90,23 @@ class TillOperatorDisplayTest {
     }
 
     @Test
-    fun `handover updates operator independently from immutable opener`() = runBlocking {
-        val opener = cloud.dcompany.erp.ui.screens.shift.ShiftDetail("shift", "branch", status = "open",
-            openedAt = "2026-11-07T08:00:00Z", openedByUserId = "operator-a", openedByName = "Operator A")
-        var response = recorded()
+    fun `verified opener is separate from signed in user and yields to first recorded handover`() = runBlocking {
+        var response = untracked()
         val owner = Job()
         val controller = TillOperatorDisplayController(CoroutineScope(coroutineContext + owner), { true }, { true }) { response }
-        controller.setScope(scope)
-        await(controller, TillOperatorStatus.VERIFIED)
-        assertEquals("Till operator: Operator A", controller.display.value?.operatorLabel)
-        response = recorded("operator-b", "Operator B", 2)
+        controller.setScope(scope.withResolvedShift(ShiftResolutionPolicy.resolve(null, serverShift)))
+        val opened = await(controller, TillOperatorStatus.VERIFIED)
+        assertEquals("Shift opened by Opener A", opened.shiftContextLabel)
+        assertEquals("Till handover not yet recorded · Signed in: Cashier A", opened.detail)
+        assertEquals("Till operator not recorded", opened.operatorLabel)
+        assertNull(opened.verified?.operatorUserId)
+        assertEquals("shift", controller.verifiedOpenShiftHint(opened))
+        response = recorded("operator-b", "Operator B")
         controller.refresh()
-        await(controller, TillOperatorStatus.VERIFIED)
-        assertEquals("Till operator: Operator B", controller.display.value?.operatorLabel)
-        assertEquals("Operator A", opener.openedByName)
-        assertTrue(controller.display.value!!.detail.contains("Signed in: Cashier A"))
+        val handedOver = await(controller, TillOperatorStatus.VERIFIED)
+        assertEquals("Till operator: Operator B", handedOver.shiftContextLabel)
+        assertEquals("Verified · Signed in: Cashier A", handedOver.detail)
+        assertNull(handedOver.shiftOpenerLabel)
         owner.cancel()
     }
 
@@ -101,9 +118,58 @@ class TillOperatorDisplayTest {
         }
         controller.setScope(scope)
         val display = await(controller, TillOperatorStatus.VERIFIED)
-        assertEquals("Till operator not recorded", display.operatorLabel)
-        assertEquals("Handover not yet recorded · Signed in: Cashier A", display.detail)
+        assertEquals("Till operator not recorded", display.shiftContextLabel)
+        assertEquals("Till handover not yet recorded · Signed in: Cashier A", display.detail)
         assertNull(display.verified?.operatorUserId)
+        assertNull(display.shiftOpenerLabel)
+        owner.cancel()
+    }
+
+    @Test
+    fun `opener requires exact confirmed shift with an identity and name from one row`() {
+        val cached = scope.withResolvedShift(ShiftResolutionPolicy.resolve(null, serverShift))
+        val synced = scope.withResolvedShift(ShiftResolutionPolicy.resolve(localShift, null))
+        assertEquals("Opener A", cached.shiftOpenerName)
+        assertEquals(cached, synced)
+        val pending = localShift.copy(serverShiftId = null, state = ShiftState.OPEN_PENDING)
+        assertNull(scope.withResolvedShift(ShiftResolutionPolicy.resolve(pending, null)).shiftOpenerName)
+        val noName = serverShift.copy(openedByName = null)
+        assertNull(scope.withResolvedShift(ShiftResolutionPolicy.resolve(localShift, noName)).shiftOpenerName)
+        val noIdentity = serverShift.copy(openedByUserId = null)
+        assertNull(scope.withResolvedShift(ShiftResolutionPolicy.resolve(localShift, noIdentity)).shiftOpenerName)
+        for (wrong in listOf(serverShift.copy(branchId = "other"), serverShift.copy(terminalId = "other"))) {
+            val result = scope.withResolvedShift(ShiftResolutionPolicy.resolve(localShift, wrong))
+            assertNull(result.shiftId)
+            assertNull(result.shiftOpenerName)
+        }
+        val differentShift = requireNotNull(ShiftResolutionPolicy.resolve(null, serverShift)).copy(shiftId = "other")
+        assertNull(scope.withResolvedShift(differentShift).shiftOpenerName)
+    }
+
+    @Test
+    fun `untracked opener disappears offline and after changing shift`() = runBlocking {
+        val owner = Job()
+        var online = true
+        val controller = TillOperatorDisplayController(
+            CoroutineScope(coroutineContext + owner), { online }, { true },
+        ) { expected -> untracked().copy(shiftId = requireNotNull(expected.shiftId)) }
+        controller.setScope(scope.withResolvedShift(ShiftResolutionPolicy.resolve(null, serverShift)))
+        assertEquals("Shift opened by Opener A", await(controller, TillOperatorStatus.VERIFIED).shiftOpenerLabel)
+        online = false
+        controller.refresh()
+        val stale = await(controller, TillOperatorStatus.STALE)
+        assertNull(stale.shiftOpenerLabel)
+        assertEquals("Till operator not recorded", stale.shiftContextLabel)
+        assertTrue(stale.detail.startsWith("Last verified"))
+        assertNull(controller.verifiedOpenShiftHint(stale))
+        val nextShift = serverShift.copy(serverShiftId = "next", openedByName = null)
+        controller.setScope(scope.withResolvedShift(ShiftResolutionPolicy.resolve(null, nextShift)))
+        online = true
+        controller.refresh()
+        val next = await(controller, TillOperatorStatus.VERIFIED)
+        assertNull(next.shiftOpenerLabel)
+        assertEquals("Till operator not recorded", next.shiftContextLabel)
+        assertEquals("next", next.verified?.shiftId)
         owner.cancel()
     }
 
@@ -164,15 +230,16 @@ class TillOperatorDisplayTest {
             if (++calls == 1) suspendCoroutine { late = it; started.complete(Unit) }
             else recorded("operator-b", "Operator B", 2)
         }
-        controller.setScope(scope)
+        controller.setScope(scope.withResolvedShift(ShiftResolutionPolicy.resolve(null, serverShift)))
         withTimeout(1_000) { started.await() }
         controller.setScope(scope.copy(lease = lease.copy(scope = lease.scope.copy(userId = "actor-b"), generation = 2),
             actorName = "Cashier B"))
         await(controller, TillOperatorStatus.VERIFIED)
-        requireNotNull(late).resume(recorded())
+        requireNotNull(late).resume(untracked())
         yield()
         assertEquals("Till operator: Operator B", controller.display.value?.operatorLabel)
         assertTrue(controller.display.value!!.detail.contains("Cashier B"))
+        assertNull(controller.display.value?.shiftOpenerLabel)
         controller.setScope(null)
         yield()
         assertNull(controller.display.value)

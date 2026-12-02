@@ -83,6 +83,36 @@ class OperationDispatchTest {
         assertTrue(coordinator.state.value.unresolvedOperations.isEmpty())
         assertThrows(java.io.IOException::class.java) { gate.beforeAttempt(active) }
     }
+    @Test fun stationServiceRecordNeedsAnOrdinaryPermitWithoutBlockingTillWork() = runBlocking<Unit> {
+        val coordinator = HandoverCoordinator(Store())
+        coordinator.initialize(authority)
+        val gate = CoordinatorOperationDispatchGate(coordinator) { HandoverStartupStatus.Open }
+        val stationId = "b91018e4-63fb-4c73-8bab-d1dbe08643c4"
+        val action = "station-service:7f86aaa3-44fb-4f04-bb1a-b67761316482"
+        val url = "https://example.test/api/v1/gaming/stations/$stationId/service"
+        val request = Request.Builder().url(url).post("{}".toRequestBody()).header("Idempotency-Key", action).build()
+        assertTrue(isStationServiceRecordRequest(request))
+        assertFalse(isStationServiceRecordRequest(request.newBuilder().url("$url?other=1").build()))
+        assertFalse(isStationServiceRecordRequest(request.newBuilder().url("$url/extra").build()))
+        assertFalse(isStationServiceRecordRequest(request.newBuilder().url(url.replace(stationId, stationId.uppercase())).build()))
+        assertFalse(isStationServiceRecordRequest(request.newBuilder().get().build()))
+        assertFalse(isStationServiceRecordRequest(request.newBuilder().header("Idempotency-Key", action.substringAfter(':')).build()))
+        assertFalse(isStationServiceRecordRequest(request.newBuilder().addHeader("Idempotency-Key", action).build()))
+        assertThrows(java.io.IOException::class.java) { gate.beforeAttempt(request) }
+
+        val original = binding()
+        val readOnly = request.newBuilder()
+            .tag(OperationDispatchContext::class.java, OperationDispatchContext(original, null)).build()
+        assertThrows(java.io.IOException::class.java) { gate.beforeAttempt(readOnly) }
+
+        val permit = coordinator.admit(authority)
+        val active = request.newBuilder()
+            .tag(OperationDispatchContext::class.java, OperationDispatchContext(original, permit)).build()
+        gate.beforeAttempt(active)
+        coordinator.finish(permit, OperationOutcome.NO_WRITE_SENT)
+        assertTrue(coordinator.state.value.unresolvedOperations.isEmpty())
+        assertThrows(java.io.IOException::class.java) { gate.beforeAttempt(active) }
+    }
     @Test fun contextIsCapturedAtCallCreationAndRetainedAcrossCoroutineThreadChange() = runBlocking {
         MockWebServer().use { server ->
             server.start(); server.enqueue(MockResponse().setBody("{}"))

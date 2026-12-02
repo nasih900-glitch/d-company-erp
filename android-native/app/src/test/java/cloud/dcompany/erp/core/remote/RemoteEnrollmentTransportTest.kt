@@ -5,6 +5,8 @@ import cloud.dcompany.erp.core.auth.*
 import cloud.dcompany.erp.core.handover.*
 import cloud.dcompany.erp.core.net.MeResponse
 import cloud.dcompany.erp.core.net.ApiClient
+import cloud.dcompany.erp.core.update.ClientInstallationHeartbeatResponse
+import cloud.dcompany.erp.core.update.InstallationHeartbeatRegistration
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicInteger
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -19,6 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
+import retrofit2.HttpException
 import retrofit2.Retrofit
 
 class RemoteEnrollmentTransportTest {
@@ -67,18 +70,30 @@ class RemoteEnrollmentTransportTest {
             .callFactory(OperationTaggedCallFactory(client)).addConverterFactory(Json.asConverterFactory("application/json".toMediaType()))
             .build().create(RemoteAssistanceApi::class.java)
         val tag = RemoteRequestScopeTag(RemoteAssistanceJournalScope(company, installation, actor))
+        val registration = InstallationHeartbeatRegistration()
         var retained = stored
         suspend fun start() { startup.load(); original = requireNotNull(manager.captureOriginal(profile, cache)); identity = remoteEnrollmentAttempt(original.authority.scope, stored); observation = KnownRemoteKeyObservation(identity, key, installation) }
         fun active() = RemoteDeviceKeyStatusResponse("2026-11-05T10:02:00Z", key, installation, "active", "a".repeat(64),
             "2026-11-05T10:00:00Z", "2026-11-05T10:10:00Z", "2026-11-05T10:01:00Z")
+        private suspend fun initialEnrollmentFailure(): Throwable? =
+            runCatching { manager.runKnownJournalAttempt(original, identity, {
+                api.enrollDeviceKey(RemoteDeviceKeyEnrollmentRequest(key, enrollment, installation, "synthetic-public-spki", 1, "synthetic-nonce", "synthetic-proof"), tag)
+            }, { error("failed enrollment must not checkpoint") }) }.exceptionOrNull()
         suspend fun lostEnrollment(): String {
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
-            assertTrue(runCatching { manager.runKnownJournalAttempt(original, identity, {
-                api.enrollDeviceKey(RemoteDeviceKeyEnrollmentRequest(key, enrollment, installation, "synthetic-public-spki", 1, "synthetic-nonce", "synthetic-proof"), tag)
-            }, { error("lost response must not checkpoint") }) }.isFailure)
+            assertNotNull(initialEnrollmentFailure())
             assertEquals("Lost-reply proof requires actual server receipt", 1, server.requestCount)
             assertEquals(1, physicalCalls.get()); assertEquals(1, proofCalls.get())
             return manager.coordinator.state.value.unresolvedOperations.single()
+        }
+        suspend fun enrollBeforeRegistration(): String {
+            server.enqueue(MockResponse().setResponseCode(404).setBody("{}"))
+            assertEquals(404, (initialEnrollmentFailure() as? HttpException)?.code())
+            return manager.coordinator.state.value.unresolvedOperations.single()
+        }
+        fun acknowledgeInstallation(confirmedId: String = installation, confirmedTerminal: String? = cache.scope.terminalId) {
+            registration.acknowledge(original, installation,
+                ClientInstallationHeartbeatResponse(confirmedId, confirmedTerminal, "2026-11-05T10:00:00Z", 0, 0))
         }
         suspend fun observe(beforeCheckpoint: suspend () -> Unit = {}) = manager.observeKnownRemoteKey(original, observation) { permit ->
             val value = api.deviceKeyStatus(key, installation, tag)
@@ -89,13 +104,18 @@ class RemoteEnrollmentTransportTest {
             value
         }
         suspend fun recoverCreated(): CreatedEnrollmentNextStep = manager.run(original) {
-            val step = createdEnrollmentNextStep(manager.coordinator.hasFinishedKnownAttempt(original.authority, identity), {
-                val response = runCatching { observe() }.getOrNull()
-                if (response != null && response.status != "active") {
-                    validatedRemoteDeviceStatus(stored, response)?.let { check(retained == stored); retained = it }
-                }
-                retained.status == "active"
-            }, { current && retained == stored })
+            val step = createdEnrollmentNextStep(
+                hasFinishedUnknown = manager.coordinator.hasFinishedKnownAttempt(original.authority, identity),
+                freshEnrollmentReady = { registration.confirms(original, installation) },
+                observeExactKey = {
+                    val response = runCatching { observe() }.getOrNull()
+                    if (response != null && response.status != "active") {
+                        validatedRemoteDeviceStatus(stored, response)?.let { check(retained == stored); retained = it }
+                    }
+                    retained.status == "active"
+                },
+                originalAndExpectedCurrent = { current && retained == stored },
+            )
             if (step == CreatedEnrollmentNextStep.POST_SAME_INTENT) {
                 manager.runKnownJournalAttempt(original, identity, {
                     val response = api.enrollDeviceKey(RemoteDeviceKeyEnrollmentRequest(key, enrollment, installation, "synthetic-public-spki", 2, "synthetic-fresh-nonce", "synthetic-fresh-proof"), tag)
@@ -120,15 +140,76 @@ class RemoteEnrollmentTransportTest {
 
     @Test fun actualSelectionUsesOnePostInitiallyAndGetRecoveryOnlyForItsExactRetainedUnknown() = runBlocking<Unit> {
         Fixture().use { f ->
-            f.start(); f.server.enqueue(MockResponse().setBody(Json.encodeToString(f.active())))
+            f.start()
+            assertEquals(CreatedEnrollmentNextStep.HELD, f.recoverCreated())
+            f.acknowledgeInstallation(confirmedId = f.enrollment)
+            assertEquals(CreatedEnrollmentNextStep.HELD, f.recoverCreated())
+            f.acknowledgeInstallation(confirmedTerminal = f.key)
+            assertEquals(CreatedEnrollmentNextStep.HELD, f.recoverCreated())
+            assertEquals(0, f.server.requestCount)
+            assertTrue(f.manager.coordinator.state.value.unresolvedOperations.isEmpty())
+            val exit = f.manager.beginWorkspaceExit(f.original, WorkspaceExitKind.LOGOUT, f.original.isCurrent)
+            assertTrue(f.manager.coordinator.awaitWorkspaceExitDrained(exit, 1_000))
+            f.manager.coordinator.abortWorkspaceExit(exit, f.original.isCurrent)
+            f.acknowledgeInstallation()
+            f.server.enqueue(MockResponse().setBody(Json.encodeToString(f.active())))
             assertEquals(CreatedEnrollmentNextStep.POST_SAME_INTENT, f.recoverCreated())
             assertEquals(1, f.server.requestCount); assertEquals("POST", f.server.takeRequest().method)
+            assertTrue(f.manager.coordinator.state.value.unresolvedOperations.isEmpty())
         }
         Fixture().use { f ->
             f.start(); f.lostEnrollment(); f.server.enqueue(MockResponse().setBody(Json.encodeToString(f.active())))
             assertEquals(CreatedEnrollmentNextStep.ACTIVE_CHECKPOINTED, f.recoverCreated())
             assertEquals(2, f.server.requestCount); assertEquals("POST", f.server.takeRequest().method); assertEquals("GET", f.server.takeRequest().method)
             assertTrue(f.manager.coordinator.state.value.unresolvedOperations.isEmpty())
+        }
+    }
+
+    @Test fun oldStartup404LeavesUnknownAndSameSessionCanRecoverAfterRegistration() = runBlocking<Unit> {
+        Fixture().use { f ->
+            f.start()
+            val unresolved = f.enrollBeforeRegistration()
+            assertEquals("POST", f.server.takeRequest().method)
+            assertEquals(setOf(unresolved), f.manager.coordinator.state.value.unresolvedOperations)
+            val blockedExit = f.manager.beginWorkspaceExit(f.original, WorkspaceExitKind.LOGOUT, f.original.isCurrent)
+            assertFalse(f.manager.coordinator.awaitWorkspaceExitDrained(blockedExit, 20))
+            f.manager.coordinator.abortWorkspaceExit(blockedExit, f.original.isCurrent)
+            f.acknowledgeInstallation()
+            f.server.enqueue(MockResponse().setResponseCode(404).setBody("{}"))
+            f.server.enqueue(MockResponse().setBody(Json.encodeToString(f.active())))
+            assertEquals(CreatedEnrollmentNextStep.POST_SAME_INTENT, f.recoverCreated())
+            assertEquals("GET", f.server.takeRequest().method)
+            assertEquals("POST", f.server.takeRequest().method)
+            assertTrue(f.manager.coordinator.state.value.unresolvedOperations.isEmpty())
+            val cleanExit = f.manager.beginWorkspaceExit(f.original, WorkspaceExitKind.LOGOUT, f.original.isCurrent)
+            assertTrue(f.manager.coordinator.awaitWorkspaceExitDrained(cleanExit, 1_000))
+        }
+    }
+
+    @Test fun registrationAcknowledgementIsScopedToExactInstallationCacheAndLogin() = runBlocking<Unit> {
+        Fixture().use { f ->
+            f.start()
+            f.acknowledgeInstallation()
+            assertTrue(f.registration.confirms(f.original, f.installation))
+            assertFalse(f.registration.confirms(f.original, f.enrollment))
+            val changedCaches = listOf(
+                f.cache.copy(generation = 2),
+                f.cache.copy(scope = f.cache.scope.copy(userId = f.key)),
+                f.cache.copy(scope = f.cache.scope.copy(companyId = f.key)),
+                f.cache.copy(scope = f.cache.scope.copy(terminalId = f.key)),
+            )
+            for (cache in changedCaches) {
+                val changed = OriginalOperationBinding(f.original.authority, cache, f.session) { true }
+                assertFalse(f.registration.confirms(changed, f.installation))
+            }
+            val newLogin = SessionRefreshLease(StoredSession("synthetic-access", "synthetic-refresh"), 2)
+            val relogged = OriginalOperationBinding(f.original.authority, f.cache, newLogin) { true }
+            assertFalse(f.registration.confirms(relogged, f.installation))
+            val rotated = SessionRefreshLease(StoredSession("synthetic-access", "synthetic-refresh", f.session.session.lineage), 2)
+            val refreshed = OriginalOperationBinding(f.original.authority, f.cache, rotated) { true }
+            assertTrue(f.registration.confirms(refreshed, f.installation))
+            f.current = false
+            assertFalse(f.registration.confirms(f.original, f.installation))
         }
     }
     @Test fun get404NeverClearsUnknownAndSelectsSameEnrollmentPostWithFreshProof() = runBlocking<Unit> {

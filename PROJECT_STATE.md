@@ -1,18 +1,12 @@
 # D Company ERP — current project state
 
-## Local Build 86 release candidate
+## Local Build 87 release candidate
 
-Version 3.1.79 targets Android build 86, Room 58 and Alembic 0105. Its
-[release record](docs/V3_1_79_RELEASE_CANDIDATE.md) covers the guarded
-Build 71 upgrade with existing keyed Goods Receipt Notes (GRNs).
-
-Build 85 / v3.1.78 remains immutable and unoffered. Its production migration
-stopped at a verifier that expected empty GRN ledgers. The guarded rollback
-restored Build 71 and verified the retained database and fleet. Build 86
-keeps the reviewed direct-upgrade path and requires exact proof of the
-migration's GRN backfill, retained audit rows, Redis, and deployment identity.
-Signing, signed upgrade, deployment and the optional offer remain separate
-release gates.
+Version 3.1.80 targets Android build 87, Room 58 and Alembic 0105.
+The [candidate record](docs/V3_1_80_RELEASE_CANDIDATE.md) describes its scope
+and the outstanding source and deployment evidence. Build 86 remains the
+immutable predecessor. Its [release record](docs/V3_1_79_RELEASE_CANDIDATE.md)
+preserves the guarded Build 71 transition and historical GRN evidence.
 
 ## Earlier checkpoints
 

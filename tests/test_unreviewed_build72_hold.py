@@ -79,6 +79,28 @@ def test_either_executing_or_repository_successor_source_closes_admission(tmp_pa
         assert trace.read_text() == "show HEAD:.env.production.example\n"
 
 
+@pytest.mark.parametrize(
+    ("script_version", "repo_version", "reads_repository"),
+    [("3.1.80", "3.1.80", False), ("3.1.80", "3.1.79", False), ("3.1.79", "3.1.80", True)],
+)
+def test_build87_source_cannot_enter_generic_installer_with_redis_recreation_hold(
+    tmp_path, script_version, repo_version, reads_repository,
+):
+    result, trace = _run(
+        tmp_path, script_version, repo_version,
+        existing_env=True,
+        environment={"MAINTENANCE_CONFIRMED": "true", "BUILD72_UPGRADE_EVIDENCE": "/historical/evidence.json"},
+    )
+    assert result.returncode == 1
+    assert "Build87 production admission is closed" in result.stderr
+    assert "Redis recreation hold" in result.stderr
+    assert "preflight passed" not in result.stdout
+    if reads_repository:
+        assert trace.read_text() == "show HEAD:.env.production.example\n"
+    else:
+        assert not trace.exists()
+
+
 def test_matching_historical_sources_are_not_selected_as_the_successor(tmp_path):
     result, _ = _run(tmp_path, "3.1.64", "3.1.64")
     assert result.returncode == 0, result.stderr

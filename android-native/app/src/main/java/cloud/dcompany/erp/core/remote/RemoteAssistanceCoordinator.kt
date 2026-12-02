@@ -63,6 +63,7 @@ internal class RemoteAssistanceCoordinator(
     private val realtime: RealtimeClient,
     private val online: StateFlow<Boolean>,
     installationIdentity: InstallationIdentityStore,
+    private val hasConfirmedInstallation: (OriginalOperationBinding, String) -> Boolean,
     private val collectDiagnostics: suspend () -> Boolean,
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) {
@@ -713,8 +714,11 @@ internal class RemoteAssistanceCoordinator(
         val manager = cloud.dcompany.erp.DCompanyApp.instance.handoverOperations
         val attempt = remoteEnrollmentAttempt(original.authority.scope, identity)
         return try {
+            val hasFinishedUnknown = manager.coordinator.hasFinishedKnownAttempt(original.authority, attempt)
+            fun freshEnrollmentReady() = hasConfirmedInstallation(original, identity.installationId)
             when (createdEnrollmentNextStep(
-                hasFinishedUnknown = manager.coordinator.hasFinishedKnownAttempt(original.authority, attempt),
+                hasFinishedUnknown = hasFinishedUnknown,
+                freshEnrollmentReady = ::freshEnrollmentReady,
                 observeExactKey = { refreshRemoteDeviceKeyStatus(identity, original) },
                 originalAndExpectedCurrent = { originalOperation === original && original.isCurrent() &&
                     remoteRequestScopeIsCurrent(requestScope) && deviceIdentityStore.isCurrent(expectedState) },
@@ -724,6 +728,7 @@ internal class RemoteAssistanceCoordinator(
                 CreatedEnrollmentNextStep.POST_SAME_INTENT -> Unit
             }
             val valid = manager.runKnownJournalAttempt<PersistedRemoteDeviceIdentity>(original, attempt, {
+                check(hasFinishedUnknown || freshEnrollmentReady()) { "The tablet registration is not confirmed for this workspace." }
                 val spki = requireNotNull(deviceKeyStore.publicKeySpki(identity.keyId))
                 try {
                     check(remoteSha256Hex(spki) == identity.fingerprintSha256)

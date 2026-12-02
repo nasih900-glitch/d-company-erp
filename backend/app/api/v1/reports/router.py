@@ -22,7 +22,8 @@ from sqlalchemy import func, or_, select
 
 from app.core.db import SessionDep
 from app.core.errors import BusinessRuleError
-from app.core.permissions import requires
+from app.core.permissions import has_permission, requires
+from app.core.roles import has_owner_role
 from app.core.tenant import TenantContext
 from app.core.timezone import company_timezone, local_date_bounds_utc, local_today
 from app.models import (
@@ -41,11 +42,16 @@ from app.services.reports import (
     month_range,
     parse_fiscal_year_start,
 )
-from app.services.reports.overview_csv import serialize_overview_csv
+from app.services.reports.overview_csv import serialize_overview_csv, serialize_station_hours_csv
 from app.services.pos.receipt_correction_projection import period_corrections
 from app.services.reports.overview import (
     POS_LOCAL_HOUR_PROFILE_BASIS,
     ReportsOverviewService,
+)
+from app.services.reports.station_hours import (
+    load_station_history,
+    load_station_hours,
+    load_station_service_hours,
 )
 
 router = APIRouter()
@@ -299,6 +305,51 @@ class ReportsOverviewV2DTO(ReportsOverviewDTO):
     device_usage: OverviewDeviceUsageDTO
 
 
+class StationHoursRowDTO(BaseModel):
+    station_id: UUID
+    station_code: str
+    station_name: str
+    verified_play_ms: int = Field(ge=0)
+    verified_sessions_count: int = Field(ge=0)
+
+
+class StationHoursDTO(BaseModel):
+    branch_id: UUID
+    period_start: date
+    period_end: date
+    timezone: str
+    verified_play_ms: int = Field(ge=0)
+    verified_sessions_count: int = Field(ge=0)
+    unallocated_sessions_count: int = Field(ge=0)
+    stations: list[StationHoursRowDTO]
+
+
+class StationSessionContributionDTO(BaseModel):
+    session_id: UUID
+    completed_at: datetime
+    verified_play_ms: int = Field(ge=0)
+
+
+class StationHistoryDTO(BaseModel):
+    branch_id: UUID
+    station_id: UUID
+    period_start: date
+    period_end: date
+    timezone: str
+    sessions: list[StationSessionContributionDTO]
+    has_more: bool
+
+
+class StationServiceDTO(BaseModel):
+    branch_id: UUID
+    station_id: UUID
+    can_record: bool
+    serviced_at: datetime | None
+    verified_play_ms: int = Field(ge=0)
+    boundary_sessions: int = Field(ge=0)
+    unverified_branch_sessions: int = Field(ge=0)
+
+
 ReportsOverviewResponseDTO = Annotated[
     ReportsOverviewDTO | ReportsOverviewV2DTO,
     Field(discriminator="schema_version"),
@@ -412,6 +463,141 @@ def _selected_branch_id(tenant: TenantContext) -> UUID:
     return tenant.branch_id
 
 
+def _require_report_range(from_date: date, to_date: date, label: str) -> None:
+    if to_date < from_date:
+        raise BusinessRuleError("to_date must be on or after from_date")
+    if (to_date - from_date).days > 365:
+        raise BusinessRuleError(f"report {label} range cannot exceed 366 calendar dates")
+
+
+async def _station_report_range(
+    session: SessionDep, tenant: TenantContext, from_date: date, to_date: date,
+) -> tuple[UUID, str, datetime, datetime]:
+    branch_id = _selected_branch_id(tenant)
+    _require_report_range(from_date, to_date, "station hours")
+    timezone_name = await company_timezone(session, tenant.company_id)
+    try:
+        start_at, end_at = local_date_bounds_utc(from_date, to_date, timezone_name)
+    except OverflowError as exc:
+        raise BusinessRuleError("date range falls outside the supported calendar") from exc
+    return branch_id, timezone_name, start_at, end_at
+
+
+@router.get("/station-hours", response_model=StationHoursDTO)
+async def station_hours_report(
+    session: SessionDep,
+    from_date: date,
+    to_date: date,
+    tenant: TenantContext = Depends(requires("analytics.read")),
+) -> StationHoursDTO:
+    """Pause-adjusted play by physical station for sessions completed in this period."""
+    branch_id, timezone_name, start_at, end_at = await _station_report_range(
+        session, tenant, from_date, to_date,
+    )
+    result = await load_station_hours(
+        session,
+        company_id=tenant.company_id,
+        branch_id=branch_id,
+        start_at=start_at,
+        end_at=end_at,
+    )
+    return StationHoursDTO(
+        branch_id=branch_id,
+        period_start=from_date,
+        period_end=to_date,
+        timezone=timezone_name,
+        verified_play_ms=result.verified_play_ms,
+        verified_sessions_count=result.verified_sessions_count,
+        unallocated_sessions_count=result.unallocated_sessions_count,
+        stations=[
+            StationHoursRowDTO(
+                station_id=row.station_id,
+                station_code=row.station_code,
+                station_name=row.station_name,
+                verified_play_ms=row.verified_play_ms,
+                verified_sessions_count=row.verified_sessions_count,
+            )
+            for row in result.stations
+        ],
+    )
+
+
+@router.get("/station-hours/{station_id}/sessions", response_model=StationHistoryDTO)
+async def station_history_report(
+    station_id: UUID,
+    session: SessionDep,
+    from_date: date,
+    to_date: date,
+    tenant: TenantContext = Depends(requires("analytics.read")),
+) -> StationHistoryDTO:
+    branch_id, timezone_name, start_at, end_at = await _station_report_range(
+        session, tenant, from_date, to_date,
+    )
+    contributions, has_more = await load_station_history(
+        session,
+        company_id=tenant.company_id,
+        branch_id=branch_id,
+        start_at=start_at,
+        end_at=end_at,
+        station_id=station_id,
+    )
+    return StationHistoryDTO(
+        branch_id=branch_id,
+        station_id=station_id,
+        period_start=from_date,
+        period_end=to_date,
+        timezone=timezone_name,
+        sessions=[
+            StationSessionContributionDTO(
+                session_id=row.session_id, completed_at=row.completed_at,
+                verified_play_ms=row.verified_play_ms,
+            )
+            for row in contributions
+        ],
+        has_more=has_more,
+    )
+
+
+@router.get("/station-hours/{station_id}/service", response_model=StationServiceDTO)
+async def station_service_report(
+    station_id: UUID,
+    session: SessionDep,
+    tenant: TenantContext = Depends(requires("analytics.read")),
+) -> StationServiceDTO:
+    branch_id = _selected_branch_id(tenant)
+    hours = await load_station_service_hours(
+        session, company_id=tenant.company_id, branch_id=branch_id, station_id=station_id,
+    )
+    can_record = has_owner_role(tenant.roles) and await has_permission(
+        session, tenant, "gaming.write",
+    )
+    return StationServiceDTO(
+        branch_id=branch_id, station_id=station_id, can_record=can_record,
+        serviced_at=hours.serviced_at, verified_play_ms=hours.verified_play_ms,
+        boundary_sessions=hours.boundary_sessions,
+        unverified_branch_sessions=hours.unverified_branch_sessions,
+    )
+
+
+@router.get("/station-hours.csv", response_class=Response)
+async def station_hours_csv(
+    session: SessionDep,
+    from_date: date,
+    to_date: date,
+    tenant: TenantContext = Depends(requires("analytics.read", "analytics.export")),
+) -> Response:
+    report = await station_hours_report(session, from_date, to_date, tenant)
+    filename = f"station-hours-{report.period_start.isoformat()}-{report.period_end.isoformat()}.csv"
+    return Response(
+        content=serialize_station_hours_csv(report),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
+
+
 @router.get("/overview", response_model=ReportsOverviewResponseDTO)
 async def overview_report(
     session: SessionDep,
@@ -478,10 +664,7 @@ async def _load_overview_dto(
     else:
         period_start = from_date
         period_end = to_date
-    if period_end < period_start:
-        raise BusinessRuleError("to_date must be on or after from_date")
-    if (period_end - period_start).days > 365:
-        raise BusinessRuleError("report overview range cannot exceed 366 calendar dates")
+    _require_report_range(period_start, period_end, "overview")
 
     projection = await ReportsOverviewService(session).load(
         company_id=tenant.company_id,

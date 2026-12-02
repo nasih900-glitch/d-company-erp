@@ -5,7 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -109,6 +111,7 @@ internal data class WorkspaceGlassScene(
 
 // Scene placement and frame changes must invalidate material readers, not every route descendant.
 internal val LocalWorkspaceGlassScene = compositionLocalOf<WorkspaceGlassScene?> { null }
+internal val LocalWorkspaceReviewFinish = staticCompositionLocalOf { false }
 
 // Workspace accents never replace the app theme: the Gaming instrument keeps its own palette.
 internal val WorkspacePresentationGold = Color(0xFFFFD24A)
@@ -303,6 +306,15 @@ internal fun workspaceVioletGlassFill(
     else -> style.fallback
 }
 
+private val ReviewGlassContour = Brush.verticalGradient(
+    0f to Color(0x78CDD9E8),
+    .16f to Color(0x39A9B2C4),
+    .64f to Color(0x20A9B2C4),
+    1f to Color(0x2D8595AB),
+)
+
+@Composable
+@ReadOnlyComposable
 internal fun Modifier.workspaceGlass(
     scene: WorkspaceGlassScene?,
     role: WorkspaceGlassRole,
@@ -313,10 +325,16 @@ internal fun Modifier.workspaceGlass(
     val style = workspaceGlassRoleStyle(role, day)
     val selected = role == WorkspaceGlassRole.SELECTED || role == WorkspaceGlassRole.SELECTED_OUTLINE
     val neutral = role in WorkspaceGlassNeutralNightRoles
-    val contour = if (selected || !neutral) {
-        SolidColor(style.stroke)
-    } else {
-        Brush.linearGradient(
+    val reviewFinish = LocalWorkspaceReviewFinish.current && !day && neutral
+    val neutralTintFloor = when {
+        reviewFinish && role == WorkspaceGlassRole.PANEL -> .66f
+        reviewFinish && role == WorkspaceGlassRole.CONTROL -> .62f
+        else -> WorkspaceGlassNeutralNightTintFloor
+    }
+    val contour = when {
+        selected || !neutral -> SolidColor(style.stroke)
+        reviewFinish -> ReviewGlassContour
+        else -> Brush.linearGradient(
             colorStops = arrayOf(
                 0f to style.innerHighlight,
                 .28f to style.stroke,
@@ -324,8 +342,9 @@ internal fun Modifier.workspaceGlass(
             ),
         )
     }
-    val contourWidth = workspaceGlassContourWidth(role, day)
-    return this.then(WorkspaceGlassElement(scene, role, day, shape, allowWindowProjection))
+    val contourWidth = if (reviewFinish && role == WorkspaceGlassRole.RAIL) .75.dp
+        else workspaceGlassContourWidth(role, day)
+    return this.then(WorkspaceGlassElement(scene, role, day, shape, allowWindowProjection, neutralTintFloor))
         .border(contourWidth, contour, shape)
 }
 
@@ -335,11 +354,13 @@ private data class WorkspaceGlassElement(
     val day: Boolean,
     val shape: Shape,
     val allowWindowProjection: Boolean,
+    val neutralTintFloor: Float,
 ) : ModifierNodeElement<WorkspaceGlassNode>() {
-    override fun create(): WorkspaceGlassNode = WorkspaceGlassNode(scene, role, day, shape, allowWindowProjection)
+    override fun create(): WorkspaceGlassNode =
+        WorkspaceGlassNode(scene, role, day, shape, allowWindowProjection, neutralTintFloor)
 
     override fun update(node: WorkspaceGlassNode) {
-        node.update(scene, role, day, shape, allowWindowProjection)
+        node.update(scene, role, day, shape, allowWindowProjection, neutralTintFloor)
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -355,6 +376,7 @@ private class WorkspaceGlassNode(
     private var day: Boolean,
     private var shape: Shape,
     private var allowWindowProjection: Boolean,
+    private var neutralTintFloor: Float,
 ) : Modifier.Node(), GlobalPositionAwareModifierNode, DrawModifierNode {
     private var consumerCoordinates: LayoutCoordinates? = null
     private var boundsInScene: Rect? = null
@@ -380,12 +402,14 @@ private class WorkspaceGlassNode(
         day: Boolean,
         shape: Shape,
         allowWindowProjection: Boolean,
+        neutralTintFloor: Float,
     ) {
         val sceneChanged = this.scene != scene
         val roleStyleChanged = this.role != role || this.day != day
         val shapeChanged = this.shape != shape
+        val tintFloorChanged = this.neutralTintFloor != neutralTintFloor
         val changed = sceneChanged || roleStyleChanged || shapeChanged ||
-            this.allowWindowProjection != allowWindowProjection
+            tintFloorChanged || this.allowWindowProjection != allowWindowProjection
         if (shapeChanged) violetOutline = null
         if (sceneChanged) {
             // The renderer owns and recycles the Bitmap. Drop only this node's lightweight
@@ -397,8 +421,8 @@ private class WorkspaceGlassNode(
             pregradeTint = null
             pregradeTintFilter = null
         }
-        if (roleStyleChanged) {
-            roleStyle = workspaceGlassRoleStyle(role, day)
+        if (roleStyleChanged) roleStyle = workspaceGlassRoleStyle(role, day)
+        if (roleStyleChanged || tintFloorChanged) {
             admissionKey = null
             admittedTint = null
             pregradeTint = null
@@ -409,6 +433,7 @@ private class WorkspaceGlassNode(
         this.day = day
         this.shape = shape
         this.allowWindowProjection = allowWindowProjection
+        this.neutralTintFloor = neutralTintFloor
         if (changed) {
             boundsInScene = if (!day && scene?.violetGlass == true) null
                 else mapBoundsToScene(consumerCoordinates, scene, allowWindowProjection)
@@ -468,7 +493,10 @@ private class WorkspaceGlassNode(
         if (!day && currentScene?.violetGlass == true) {
             val inWorkspace = role != WorkspaceGlassRole.MODAL &&
                 sharesWorkspaceRoot(consumerCoordinates, currentScene.rootCoordinates)
-            violetMaterial(workspaceVioletGlassFill(role, style, inWorkspace))
+            val fill = workspaceVioletGlassFill(role, style, inWorkspace)
+            violetMaterial(if (inWorkspace && role in WorkspaceGlassNeutralNightRoles) {
+                fill.copy(alpha = maxOf(fill.alpha, neutralTintFloor))
+            } else fill)
             drawContent()
             return
         }
@@ -508,6 +536,7 @@ private class WorkspaceGlassNode(
                     role = role,
                     style = style,
                     applySceneGrade = currentScene.applyWorkspaceSceneGrade,
+                    neutralTintFloor = neutralTintFloor,
                 )?.let { Color(0xFF05060B).copy(alpha = it) }
                 admissionKey = nextKey
             }
@@ -708,6 +737,7 @@ internal fun workspaceGlassAdmittedTintAlpha(
     role: WorkspaceGlassRole,
     style: WorkspaceGlassRoleStyle = workspaceGlassRoleStyle(role, day = false),
     applySceneGrade: Boolean = true,
+    neutralTintFloor: Float = WorkspaceGlassNeutralNightTintFloor,
 ): Float? {
     if (viewportWidth <= 0 || viewportHeight <= 0 || role !in WorkspaceGlassAdaptiveNightRoles) return null
     val source = workspaceGlassSourceRect(
@@ -718,7 +748,7 @@ internal fun workspaceGlassAdmittedTintAlpha(
         derivativeKey.height,
     ) ?: return null
     val floor = when (role) {
-        in WorkspaceGlassNeutralNightRoles -> WorkspaceGlassNeutralNightTintFloor
+        in WorkspaceGlassNeutralNightRoles -> neutralTintFloor
         WorkspaceGlassRole.MODAL -> .60f
         else -> return null
     }

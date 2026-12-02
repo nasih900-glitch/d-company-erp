@@ -1571,6 +1571,28 @@ class WorkspaceScaffoldUiTest {
     }
 
     @Test
+    fun resizingBetweenRailAndDockKeepsActiveRouteMounted() {
+        val width = mutableStateOf(1_280.dp)
+        val gamingConstructions = AtomicInteger()
+        render(
+            width = width.value, height = 800.dp, widthState = width,
+            currentDestinationState = mutableStateOf(Destination.Gaming),
+            onFeatureConstructed = { if (it == Destination.Gaming) gamingConstructions.incrementAndGet() },
+        )
+        compose.onNodeWithTag("workspace-navigation-rail").assertIsDisplayed()
+        compose.onNodeWithTag("increment-Gaming").performTouchInput { click() }
+
+        compose.runOnIdle { width.value = 640.dp }
+        compose.onNodeWithTag("workspace-bottom-dock").assertIsDisplayed()
+        compose.onNodeWithText("Gaming count 1").assertIsDisplayed()
+
+        compose.runOnIdle { width.value = 1_280.dp }
+        compose.onNodeWithTag("workspace-navigation-rail").assertIsDisplayed()
+        compose.onNodeWithText("Gaming count 1").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, gamingConstructions.get()) }
+    }
+
+    @Test
     fun compactPortraitUsesDockAndKeepsAuthorizedRoutesReachable() {
         assertRequestedDisplayHost()
         render(width = 600.dp, height = 800.dp)

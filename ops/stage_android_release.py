@@ -559,6 +559,9 @@ def _inspect_running_release(payload: dict[str, Any]) -> dict[str, Any]:
     version = payload.get("version_name")
     revision = payload.get("source_git_sha")
     code = payload.get("version_code")
+    if version == "3.1.80" or code == 87:
+        if version != "3.1.80" or type(code) is not int or code != 87:
+            raise AndroidReleaseStagingError("Build 87 staging requires its exact Android version pair")
     if version == "3.1.65" or code == 72:
         raise AndroidReleaseStagingError("Build 72 did not pass the release gates")
     if version == "3.1.66" or code == 73:

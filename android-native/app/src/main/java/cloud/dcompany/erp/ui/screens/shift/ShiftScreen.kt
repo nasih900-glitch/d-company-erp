@@ -191,6 +191,8 @@ fun ShiftScreen(
     operatorLabel: String = "Cashier status unavailable",
     operatorDetail: String = "Refresh to verify the current cashier.",
     presentation: WorkspacePresentationPolicy = WorkspaceFeatureProfiles.Active.presentationPolicy(),
+    onReviewPos: (() -> Unit)? = null,
+    onReviewGaming: (() -> Unit)? = null,
 ) {
     val original by vm.state.collectAsStateWithLifecycle()
     val work by vm.startWorkState.collectAsStateWithLifecycle()
@@ -278,6 +280,8 @@ fun ShiftScreen(
                                 presentation = presentation,
                                 onRefresh = vm::load,
                                 onReview = { scope.launch { closeReview.bringIntoView() } },
+                                onReviewPos = onReviewPos,
+                                onReviewGaming = onReviewGaming,
                             )
                             }
                         }
@@ -372,7 +376,7 @@ internal fun DailyWorkHub(
         icon = Icons.Filled.Person,
         modifier = Modifier.fillMaxWidth().testTag("daily-work-hub"),
     ) {
-        Text("Current cashier", style = MaterialTheme.typography.labelMedium)
+        Text("Till status", style = MaterialTheme.typography.labelMedium)
         Text(operatorLabel, style = MaterialTheme.typography.titleMedium)
         Text(operatorDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
@@ -494,6 +498,100 @@ internal fun CompactShiftPanels(
 }
 
 @Composable
+private fun ShiftCloseChecklist(
+    state: ShiftUiState,
+    onRefresh: () -> Unit,
+    onReviewPos: (() -> Unit)?,
+    onReviewGaming: (() -> Unit)?,
+) {
+    val counts = state.closeBlockers
+    Column(
+        Modifier.fillMaxWidth().testTag("shift-cached-close-blockers"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Text("Ready to close?", style = MaterialTheme.typography.titleSmall)
+        Text(
+            when {
+                counts == null -> "Check saved work on this tablet before closing."
+                counts.serverPostBlockerCount == 0 -> "No blockers found on this tablet. Server checks still apply."
+                else -> "Review these items from this tablet before closing."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (counts != null) {
+            if (counts.serverHeldOrderCount > 0) {
+                ShiftCloseChecklistRow(
+                    countLabel(counts.serverHeldOrderCount, "held POS bill"),
+                    "Open POS",
+                    onReviewPos,
+                    enabled = !state.busy,
+                )
+            }
+            if (counts.serverGamingSessionCount > 0) {
+                ShiftCloseChecklistRow(
+                    countLabel(counts.serverGamingSessionCount, "active, paused or unbilled Gaming session"),
+                    "Open Gaming",
+                    onReviewGaming,
+                    enabled = !state.busy,
+                )
+            }
+            if (counts.pendingLocalCount > 0) {
+                Text(countLabel(counts.pendingLocalCount, "saved action") + " waiting to sync",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (counts.attentionLocalCount > 0) {
+                Text(countLabel(counts.attentionLocalCount, "saved action") + " needing recovery",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (counts.serverWorkflowCount > 0) {
+                Text(countLabel(counts.serverWorkflowCount, "unfinished money task"),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (counts.unscopedAttentionCount > 0) {
+                Text(countLabel(counts.unscopedAttentionCount, "older money record") + " needing owner review",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        TextButton(
+            onClick = onRefresh,
+            enabled = state.online && !state.busy && !state.syncing,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(when {
+                state.syncing -> "Syncing…"
+                !state.online -> "Reconnect to sync"
+                else -> "Sync and refresh"
+            })
+        }
+    }
+}
+
+private fun countLabel(count: Int, singular: String): String =
+    "$count $singular${if (count == 1) "" else "s"}"
+
+@Composable
+private fun ShiftCloseChecklistRow(
+    label: String,
+    actionLabel: String,
+    onAction: (() -> Unit)?,
+    enabled: Boolean,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        if (onAction != null) {
+            TextButton(onClick = onAction, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ShiftDashboardOverview(
     state: ShiftUiState,
     canClose: Boolean = true,
@@ -501,6 +599,8 @@ internal fun ShiftDashboardOverview(
         WorkspaceFeatureProfiles.Active.presentationPolicy(),
     onRefresh: () -> Unit,
     onReview: () -> Unit,
+    onReviewPos: (() -> Unit)? = null,
+    onReviewGaming: (() -> Unit)? = null,
 ) {
     val shift = state.open ?: return
     val accounting = shift.accountingBreakdownOrNull()
@@ -520,7 +620,6 @@ internal fun ShiftDashboardOverview(
         else -> MaterialTheme.colorScheme.operationalGood
     }
     val workStatus = shiftCloseReviewStatus(state, canClose)
-    val cachedCloseBlock = state.cachedCloseBlockMessage()
     val opener = shift.openedByName?.takeIf(String::isNotBlank)
         ?: shift.openedByEmail?.takeIf(String::isNotBlank)
         ?: "Opener not yet verified"
@@ -585,9 +684,6 @@ internal fun ShiftDashboardOverview(
                         Text("Current shift · server accounting", color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall)
                     }
-                    TextButton(onClick = onRefresh, enabled = !state.busy && !state.syncing) {
-                        Text(if (state.syncing) "Refreshing…" else "Refresh")
-                    }
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val narrow = maxWidth < 520.dp
@@ -618,11 +714,7 @@ internal fun ShiftDashboardOverview(
                         }
                     }
                 }
-                cachedCloseBlock?.let { message ->
-                    Text(message, color = MaterialTheme.colorScheme.operationalWarning,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.testTag("shift-cached-close-blockers"))
-                }
+                ShiftCloseChecklist(state, onRefresh, onReviewPos, onReviewGaming)
                 val reviewLabel = when {
                     state.rejectedShift != null -> "Review saved open"
                     localState == ShiftState.CLOSE_REJECTED -> "Review rejected close"

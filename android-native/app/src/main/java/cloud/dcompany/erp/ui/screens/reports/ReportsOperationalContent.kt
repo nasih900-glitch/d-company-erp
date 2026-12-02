@@ -29,7 +29,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun ReportsOperationalContent(state: ReportsUiState, onRetry: () -> Unit) {
+internal fun ReportsOperationalContent(
+    state: ReportsUiState,
+    onRetry: () -> Unit,
+    loadStationHours: (suspend (ReportsStationHoursRequest) -> ReportsStationHoursWire)? = null,
+    loadStationHistory: (suspend (ReportsStationHistoryRequest) -> ReportsStationHistoryWire)? = null,
+    stationService: ReportsStationServiceActions? = null,
+) {
     if (state.operationalTab == ReportsOperationalTab.INVENTORY) {
         ReportsInventoryContent(state, onRetry)
         return
@@ -91,6 +97,7 @@ internal fun ReportsOperationalContent(state: ReportsUiState, onRetry: () -> Uni
                 PaymentPanel(data.payments, Modifier.fillMaxWidth(), wide = false)
             }
             ReportsOperationalTab.DEVICES -> {
+                if (loadStationHours != null) StationHoursPanel(state, loadStationHours, loadStationHistory, stationService)
                 Text("Completed, non-cancelled sessions by device type and end date. Play time excludes recorded pauses; unavailable timing remains unknown.", style = MaterialTheme.typography.bodyMedium)
                 DeviceUsagePanel(data.deviceUsage, Modifier.fillMaxWidth(), wide = false)
             }

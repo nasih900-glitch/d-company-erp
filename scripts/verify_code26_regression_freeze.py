@@ -4415,6 +4415,13 @@ def _normalise_web_auth_freeze_assertion(path: str, text: str) -> str:
 def _normalise_android_release_pipeline(path: str, text: str) -> str:
     if path != "tests/test_android_release_pipeline.py":
         return text
+    image_dependency = "needs: coordinated-release-gates"
+    parallel_image_dependency = r"    needs: release-authority\n"
+    if (
+        text.count(f'self.assertIn("{parallel_image_dependency}", image_job)') == 2
+        and f'self.assertIn("{image_dependency}", image_job)' not in text
+    ):
+        image_dependency = parallel_image_dependency
     replacements = (
         (
             '            "needs: [coordinated-release-gates, production-image-gates, android-instrumentation]",',
@@ -4433,7 +4440,7 @@ def _normalise_android_release_pipeline(path: str, text: str) -> str:
         (
             '        self.assertNotIn("docker buildx build", coordinated_job)\n'
             '        self.assertNotIn("scan-production-images", coordinated_job)\n'
-            '        self.assertIn("needs: coordinated-release-gates", image_job)\n'
+            f'        self.assertIn("{image_dependency}", image_job)\n'
             '        self.assertIn("caddy validate --config /etc/caddy/Caddyfile", image_job)\n'
             '        self.assertIn("verify-postgres16-image-compatibility.sh", image_job)\n'
             '        self.assertIn("verify-production-runtime-images.sh", image_job)\n'

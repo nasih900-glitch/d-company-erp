@@ -239,6 +239,70 @@ class ReportsOverviewExportTest {
         override suspend fun overviewCsv(fromDate: String, toDate: String): Response<ResponseBody> = Response.success(body)
     }
 
+    @Test
+    fun `devices export uses separate UTF8 CSV contract and rejects forged rows`(): Unit = runBlocking {
+        val coordinator = coordinator()
+        val state = state(coordinator).copy(operationalTab = ReportsOperationalTab.DEVICES)
+        val request = requireNotNull(reportsExportRequest(state, coordinator.currentLease()))
+        assertEquals(ReportsCsvKind.StationHours, request.kind)
+        assertEquals("station-hours-2026-10-01-2026-10-31.csv", request.filename)
+        assertFalse(reportsExportIsCurrent(
+            request, request.id, state.copy(operationalTab = ReportsOperationalTab.OVERVIEW),
+            coordinator.currentLease(),
+        ))
+        val header = "csv_schema_version,branch_id,period_start,period_end,timezone,row_type," +
+            "station_id,station_code,station_name,verified_play_ms,verified_sessions_count,unallocated_sessions_count"
+        val meta = "reports.station_hours.csv.v1,$branch,2026-10-01,2026-10-31,'Asia/Dubai"
+        val station = "00000000-0000-0000-0000-000000000004"
+        val summary = "$meta,summary,,,,123,1,0"
+        val row = "$meta,station,$station,'PS5,'=café,123,1,"
+        val text = "$header\r\n$summary\r\n$row\r\n"
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/csv; charset=utf-8")
+                .setBody(Buffer().write(bytes)))
+            val api = Retrofit.Builder().baseUrl(server.url("/api/v1/")).build()
+                .create(ReportsStationHoursExportApi::class.java)
+            assertArrayEquals(bytes, fetchReportsStationHoursCsv(api, request))
+            assertEquals("/api/v1/reports/station-hours.csv?from_date=2026-10-01&to_date=2026-10-31",
+                server.takeRequest().path)
+        }
+        for (forged in listOf(
+            text.replace("'=café", "=café"), text.replace(row, "$row\r\n$row"),
+            text.replace(summary, "$meta,summary,,,,124,1,0"),
+            text.replace(row, row.replace(branch, station)),
+        )) {
+            assertThrows(ReportsContractException::class.java) {
+                validateReportsStationHoursCsv(forged.toByteArray(), request)
+            }
+        }
+    }
+
+    @Test
+    fun `station history validates exact branch and local completion period`(): Unit = runBlocking {
+        val coordinator = coordinator()
+        val report = requireNotNull(state(coordinator).copy(
+            operationalTab = ReportsOperationalTab.DEVICES, overviewFetchedAtMillis = 1L,
+        ).stationHoursRequest())
+        val station = "00000000-0000-0000-0000-000000000004"
+        val request = ReportsStationHistoryRequest(report, station)
+        val row = ReportsStationSessionWire(
+            "00000000-0000-0000-0000-000000000005", "2026-09-30T20:00:00Z", 100L,
+        )
+        val history = ReportsStationHistoryWire(
+            branch, station, report.periodStart, report.periodEnd, report.timezone, listOf(row), false,
+        )
+        assertEquals(history, history.validate(request))
+        for (forged in listOf(
+            history.copy(stationId = branch), history.copy(branchId = station),
+            history.copy(sessions = listOf(row, row)),
+            history.copy(sessions = listOf(row.copy(completedAt = "2026-09-30T19:59:59Z"))),
+            history.copy(hasMore = true),
+        )) {
+            assertThrows(ReportsContractException::class.java) { forged.validate(request) }
+        }
+    }
+
     private suspend fun coordinator() = CacheIsolationCoordinator(
         object : ScopeDataPurger {
             override suspend fun hasUnresolvedWork() = false

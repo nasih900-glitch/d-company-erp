@@ -55,7 +55,12 @@ internal fun rememberReportsCsvDocumentPicker(
 }
 
 @Composable
-internal fun ReportsOverviewExportButton(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
+internal fun ReportsOverviewExportButton(
+    enabled: Boolean,
+    busy: Boolean,
+    kind: ReportsCsvKind = ReportsCsvKind.Overview,
+    onClick: () -> Unit,
+) {
     ErpButton(
         text = "Export",
         onClick = onClick,
@@ -66,7 +71,7 @@ internal fun ReportsOverviewExportButton(enabled: Boolean, busy: Boolean, onClic
         contentColor = WorkspacePresentationOnGold,
         modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
             .testTag("reports-overview-export")
-            .semantics { contentDescription = "Export Overview CSV" },
+            .semantics { contentDescription = "Export ${kind.label} CSV" },
     )
 }
 

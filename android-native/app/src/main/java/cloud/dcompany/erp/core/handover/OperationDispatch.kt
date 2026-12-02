@@ -224,9 +224,9 @@ internal class CoordinatorOperationDispatchGate(
             try { runBlocking { coordinator.beforeKnownStatusRead(observed.permit, observed.binding.authority) } }
             catch (failure: Exception) { throw IOException("The exact status observation already finished or changed.", failure) }
         }
-        // A receipt report is an audit observation. Its exact dispatch still needs an
-        // active operation, but an uncertain report cannot leave till work unresolved.
-        if (isReceiptMistakeReportRequest(request)) {
+        // These audit-only records still need active original authority.
+        // A lost response leaves no change to till work or settlement.
+        if (isReceiptMistakeReportRequest(request) || isStationServiceRecordRequest(request)) {
             val context = requireNotNull(request.tag(OperationDispatchContext::class.java))
             try {
                 runBlocking { coordinator.requireContinuation(requireNotNull(context.permit), context.binding.authority) }
@@ -242,6 +242,7 @@ internal class CoordinatorOperationDispatchGate(
 }
 
 private val receiptMistakeReportPath = Regex("/api/v1/pos/receipts/([0-9a-f-]{36})/mistake-reports")
+private val stationServiceRecordPath = Regex("/api/v1/gaming/stations/([0-9a-f-]{36})/service")
 
 internal fun isReceiptMistakeReportRequest(request: Request): Boolean =
     request.method == "POST" && request.url.query == null && request.headers("Idempotency-Key").singleOrNull()?.let { key ->
@@ -250,6 +251,19 @@ internal fun isReceiptMistakeReportRequest(request: Request): Boolean =
         receiptMistakeReportPath.matchEntire(request.url.encodedPath)?.groupValues?.get(1)?.let { orderId ->
             runCatching { handoverUuid(orderId) }.isSuccess
         } == true
+
+internal fun isStationServiceRecordRequest(request: Request): Boolean {
+    if (request.method != "POST" || request.url.query != null) return false
+    val key = request.headers("Idempotency-Key").singleOrNull() ?: return false
+    val stationId = stationServiceRecordPath.matchEntire(request.url.encodedPath)?.groupValues?.get(1)
+        ?: return false
+    val keyPrefix = "station-service:"
+    if (!key.startsWith(keyPrefix)) return false
+    return runCatching {
+        handoverUuid(stationId)
+        handoverUuid(key.removePrefix(keyPrefix))
+    }.isSuccess
+}
 
 private val handoverWirePath = Regex("/api/v1/pos/shifts/[^/]+/(operator-handovers|operator-handover-receipt)/?")
 

@@ -770,7 +770,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun tillOperatorScopeIsCurrent(expected: TillOperatorScope): Boolean =
         tillOperatorScope((_state.value as? AuthState.SignedIn)?.me,
-            terminals.activeValidatedTerminal.value, cacheIsolation.currentLease()) == expected.copy(shiftId = null)
+            terminals.activeValidatedTerminal.value, cacheIsolation.currentLease()) ==
+            expected.copy(shiftId = null, shiftOpenerName = null)
 
     private suspend fun loadTillOperator(expected: TillOperatorScope): TillOperatorRead {
         check(tillOperatorScopeIsCurrent(expected))
@@ -778,10 +779,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             (_state.value as? AuthState.SignedIn)?.me, expected.lease))
         return withContext(OperationDispatchContext(original, null).asCoroutineContext()) {
             val shiftId = checkNotNull(expected.shiftId)
-            check(db.shiftDao().observeResolvedOpenShift(expected.terminal.terminalId).first()?.shiftId == shiftId)
+            val currentShift = db.shiftDao().observeResolvedOpenShift(expected.terminal.terminalId)
+            check(expected.withResolvedShift(currentShift.first()) == expected)
             check(original.isCurrent() && tillOperatorScopeIsCurrent(expected))
             val result = ApiClient.create<TillOperatorApi>().operatorState(shiftId)
-            check(db.shiftDao().observeResolvedOpenShift(expected.terminal.terminalId).first()?.shiftId == shiftId)
+            check(expected.withResolvedShift(currentShift.first()) == expected)
             check(original.isCurrent() && tillOperatorScopeIsCurrent(expected))
             result
         }
@@ -807,16 +809,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 tillOperatorController.setScope(null)
                 if (base != null) {
                     db.shiftDao().observeResolvedOpenShift(base.terminal.terminalId).collect { shift ->
-                        val exact = shift?.takeIf {
-                            (it.local == null || (it.local.terminalId == base.terminal.terminalId &&
-                                it.local.branchId == base.terminal.branchId)) &&
-                                (it.server == null || (it.server.terminalId == base.terminal.terminalId &&
-                                    it.server.branchId == base.terminal.branchId))
-                        }
+                        val exact = base.withResolvedShift(shift)
                         _tillCompletion.value?.let { notice ->
-                            if (notice.shiftId != exact?.shiftId) _tillCompletion.value = null
+                            if (notice.shiftId != exact.shiftId) _tillCompletion.value = null
                         }
-                        tillOperatorController.setScope(base.copy(shiftId = exact?.shiftId))
+                        tillOperatorController.setScope(exact)
                     }
                 }
             }

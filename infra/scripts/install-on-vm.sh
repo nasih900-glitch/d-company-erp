@@ -158,12 +158,20 @@ refuse_unreviewed_successor() {
   fi
   # Read the executing source first: changing REPO_DIR, .env or CLI flags cannot
   # disguise this closed candidate as a historical or fresh-install release.
+  if [ "$script_version" = 3.1.80 ]; then
+    echo "Build87 production admission is closed: the existing Redis recreation hold requires a reviewed Build86-to-Build87 transition." >&2
+    return 1
+  fi
   if [ "$script_version" = 3.1.79 ] && [ -z "${BUILD72_UPGRADE_EVIDENCE:-}" ]; then
     echo "Build72 production admission is closed: reviewed deployed-image/source provenance, current fleet evidence and Redis ACTIVE_REDIS_REPAIR.json / CONFIG_RECREATION_HOLD.json recreation admission are unavailable. Neither upgrades nor fresh-install fallback are admitted." >&2
     return 1
   fi
   if ! repo_version=$(git show HEAD:.env.production.example 2>/dev/null | source_app_version); then
     echo "Production repository source version could not be verified." >&2
+    return 1
+  fi
+  if [ "$repo_version" = 3.1.80 ]; then
+    echo "Build87 production admission is closed: the repository selects the candidate with an unresolved Redis recreation hold." >&2
     return 1
   fi
   if [ "$repo_version" = 3.1.68 ] || [ "$script_version" = 3.1.68 ]; then

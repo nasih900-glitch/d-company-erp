@@ -29,6 +29,24 @@ internal interface ReportsOverviewExportApi {
     ): Response<ResponseBody>
 }
 
+internal interface ReportsStationHoursExportApi {
+    @Streaming
+    @GET("reports/station-hours.csv")
+    suspend fun stationHoursCsv(
+        @Query("from_date") fromDate: String,
+        @Query("to_date") toDate: String,
+    ): Response<ResponseBody>
+}
+
+internal enum class ReportsCsvKind(val label: String, val filenamePrefix: String) {
+    Overview("Overview", "reports-overview"),
+    StationHours("Station hours", "station-hours"),
+}
+
+internal fun ReportsUiState.csvKind(): ReportsCsvKind =
+    if (operationalTab == ReportsOperationalTab.DEVICES) ReportsCsvKind.StationHours
+    else ReportsCsvKind.Overview
+
 internal const val ReportsCsvMaximumBytes = 1_048_576
 
 internal data class ReportsOverviewExportRequest(
@@ -39,8 +57,9 @@ internal data class ReportsOverviewExportRequest(
     val periodEnd: String,
     val timezone: String,
     val admittedSnapshotAtMillis: Long,
+    val kind: ReportsCsvKind = ReportsCsvKind.Overview,
 ) {
-    val filename: String get() = "reports-overview-$periodStart-$periodEnd.csv"
+    val filename: String get() = "${kind.filenamePrefix}-$periodStart-$periodEnd.csv"
 }
 
 internal fun canExportReportsOverview(state: ReportsUiState, lease: CacheScopeLease?): Boolean {
@@ -63,6 +82,7 @@ internal fun reportsExportRequest(
     return ReportsOverviewExportRequest(
         UUID.randomUUID().toString(), requireNotNull(lease), state.selection,
         overview.periodStart, overview.periodEnd, overview.timezone, overview.snapshotAtMillis,
+        state.csvKind(),
     )
 }
 
@@ -72,18 +92,38 @@ internal fun reportsExportIsCurrent(
     state: ReportsUiState,
     lease: CacheScopeLease?,
 ): Boolean = pendingId == request.id && request.lease == lease &&
-    request.selection == state.selection && canExportReportsOverview(state, lease) &&
+    request.selection == state.selection && request.kind == state.csvKind() &&
+    canExportReportsOverview(state, lease) &&
     request.admittedSnapshotAtMillis == state.overview?.snapshotAtMillis
 
 internal suspend fun fetchReportsOverviewCsv(
     api: ReportsOverviewExportApi,
     request: ReportsOverviewExportRequest,
+): ByteArray = fetchReportsCsv(
+    request,
+    { api.overviewCsv(request.periodStart, request.periodEnd) },
+    ::validateReportsOverviewCsv,
+)
+
+internal suspend fun fetchReportsStationHoursCsv(
+    api: ReportsStationHoursExportApi,
+    request: ReportsOverviewExportRequest,
+): ByteArray = fetchReportsCsv(
+    request,
+    { api.stationHoursCsv(request.periodStart, request.periodEnd) },
+    ::validateReportsStationHoursCsv,
+)
+
+private suspend fun fetchReportsCsv(
+    request: ReportsOverviewExportRequest,
+    load: suspend () -> Response<ResponseBody>,
+    validate: (ByteArray, ReportsOverviewExportRequest) -> Unit,
 ): ByteArray = withContext(Dispatchers.IO) {
-    val response = api.overviewCsv(request.periodStart, request.periodEnd)
+    val response = load()
     if (!response.isSuccessful) {
         response.errorBody()?.close()
         response.body()?.close()
-        throw ApiException("Overview CSV is unavailable (HTTP ${response.code()}).", response.code())
+        throw ApiException("${request.kind.label} CSV is unavailable (HTTP ${response.code()}).", response.code())
     }
     val body = response.body() ?: throw ReportsContractException("CSV response is empty.")
     body.use {
@@ -92,7 +132,7 @@ internal suspend fun fetchReportsOverviewCsv(
             type.charset(Charsets.UTF_8) != Charsets.UTF_8
         ) throw ReportsContractException("The server did not return a UTF-8 CSV report.")
         if (it.contentLength() > ReportsCsvMaximumBytes) {
-            throw ReportsContractException("Overview CSV exceeds the supported size.")
+            throw ReportsContractException("${request.kind.label} CSV exceeds the supported size.")
         }
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8_192)
@@ -102,12 +142,12 @@ internal suspend fun fetchReportsOverviewCsv(
                 val count = input.read(buffer)
                 if (count == -1) break
                 if (output.size() + count > ReportsCsvMaximumBytes) {
-                    throw ReportsContractException("Overview CSV exceeds the supported size.")
+                    throw ReportsContractException("${request.kind.label} CSV exceeds the supported size.")
                 }
                 output.write(buffer, 0, count)
             }
         }
-        output.toByteArray().also { bytes -> validateReportsOverviewCsv(bytes, request) }
+        output.toByteArray().also { bytes -> validate(bytes, request) }
     }
 }
 
@@ -122,13 +162,7 @@ internal fun validateReportsOverviewCsv(bytes: ByteArray, request: ReportsOvervi
     if (bytes.isEmpty() || bytes.size > ReportsCsvMaximumBytes) {
         throw ReportsContractException("Overview CSV is empty or exceeds the supported size.")
     }
-    val text = try {
-        Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-    } catch (_: Exception) {
-        throw ReportsContractException("Overview CSV is not valid UTF-8.")
-    }
-    val records = parseReportsCsv(text)
+    val records = parseReportsCsv(decodeReportsCsv(bytes), ReportsCsvHeader.size)
     if (records.size < 2 || records.first() != ReportsCsvHeader) {
         throw ReportsContractException("Unsupported Overview CSV columns.")
     }
@@ -161,20 +195,63 @@ internal fun validateReportsOverviewCsv(bytes: ByteArray, request: ReportsOvervi
     if (sections != allowedSections) throw ReportsContractException("Overview CSV is incomplete.")
 }
 
-/** RFC 4180 quoting, including embedded CR/LF and doubled quotes; fixed 16-column contract. */
-private fun parseReportsCsv(text: String): List<List<String>> {
+private val StationHoursCsvHeader = listOf(
+    "csv_schema_version", "branch_id", "period_start", "period_end", "timezone", "row_type",
+    "station_id", "station_code", "station_name", "verified_play_ms", "verified_sessions_count",
+    "unallocated_sessions_count",
+)
+
+internal fun validateReportsStationHoursCsv(
+    bytes: ByteArray, request: ReportsOverviewExportRequest,
+) {
+    fun invalid(): Nothing = throw ReportsContractException("Station hours CSV could not be verified.")
+    if (bytes.isEmpty() || bytes.size > ReportsCsvMaximumBytes) invalid()
+    val records = parseReportsCsv(decodeReportsCsv(bytes), StationHoursCsvHeader.size)
+    if (records.size < 2 || records.first() != StationHoursCsvHeader) invalid()
+    val metadata = listOf(
+        "reports.station_hours.csv.v1", request.lease.scope.branchId ?: invalid(),
+        request.periodStart, request.periodEnd, "'${request.timezone}",
+    )
+    val summary = records[1]
+    if (summary.take(5) != metadata || summary.subList(5, 9) != listOf("summary", "", "", "")) invalid()
+    var remaining = summary[9].toLongOrNull()?.takeIf { it >= 0 } ?: invalid()
+    val sessionCount = summary[10].toIntOrNull()?.takeIf { it >= 0 } ?: invalid()
+    if (summary[11].toIntOrNull()?.let { it >= 0 } != true) invalid()
+    val stationIds = mutableSetOf<String>()
+    for (record in records.drop(2)) {
+        if (record.take(5) != metadata || record[5] != "station" ||
+            !isCanonicalStationId(record[6]) || !stationIds.add(record[6]) ||
+            !record[7].startsWith("'") || !record[8].startsWith("'") || record[11].isNotEmpty()
+        ) invalid()
+        val play = record[9].toLongOrNull()?.takeIf { it in 0..remaining } ?: invalid()
+        val sessions = record[10].toIntOrNull()?.takeIf { it in 0..sessionCount } ?: invalid()
+        if (sessions == 0 && play != 0L) invalid()
+        remaining -= play
+    }
+    if (remaining != 0L) invalid()
+}
+
+private fun decodeReportsCsv(bytes: ByteArray): String = try {
+    Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+} catch (_: Exception) {
+    throw ReportsContractException("CSV is not valid UTF-8.")
+}
+
+/** RFC 4180 quoting, including embedded CR/LF and doubled quotes, with a fixed column count. */
+private fun parseReportsCsv(text: String, columnCount: Int): List<List<String>> {
     val records = mutableListOf<List<String>>()
     val fields = mutableListOf<String>()
     val field = StringBuilder()
     var quoted = false
     var closedQuote = false
     var index = 0
-    fun fail(): Nothing = throw ReportsContractException("Malformed Overview CSV.")
+    fun fail(): Nothing = throw ReportsContractException("Malformed CSV.")
     fun finishField() {
         fields += field.toString()
         field.setLength(0)
         closedQuote = false
-        if (fields.size > ReportsCsvHeader.size) fail()
+        if (fields.size > columnCount) fail()
     }
     while (index < text.length) {
         val char = text[index++]
@@ -191,7 +268,7 @@ private fun parseReportsCsv(text: String): List<List<String>> {
             '\r' -> {
                 if (index >= text.length || text[index++] != '\n') fail()
                 finishField()
-                if (fields.size != ReportsCsvHeader.size) fail()
+                if (fields.size != columnCount) fail()
                 records += fields.toList()
                 fields.clear()
             }

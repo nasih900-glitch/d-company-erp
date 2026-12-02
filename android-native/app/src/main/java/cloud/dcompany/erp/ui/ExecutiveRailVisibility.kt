@@ -124,18 +124,20 @@ internal fun Modifier.executiveRailVisibilitySwipe(
     direction: ExecutiveRailVisibilityGestureDirection,
     commitDistancePx: Float,
     edgeStartWidthPx: Float? = null,
+    fromRightEdge: Boolean = false,
     onStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onEnd: (Boolean) -> Unit,
 ): Modifier {
     if (!enabled) return this
-    return pointerInput(direction, commitDistancePx, edgeStartWidthPx) {
+    return pointerInput(direction, commitDistancePx, edgeStartWidthPx, fromRightEdge) {
         awaitEachGesture {
             val down = awaitFirstDown(
                 requireUnconsumed = false,
                 pass = PointerEventPass.Initial,
             )
-            if (edgeStartWidthPx != null && down.position.x > edgeStartWidthPx) {
+            val edgeDistance = if (fromRightEdge) size.width - down.position.x else down.position.x
+            if (edgeStartWidthPx != null && edgeDistance > edgeStartWidthPx) {
                 return@awaitEachGesture
             }
             var claimed = false
@@ -150,12 +152,13 @@ internal fun Modifier.executiveRailVisibilitySwipe(
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (change.isConsumed) break
                     val delta = change.position - down.position
+                    val logicalX = if (fromRightEdge) -delta.x else delta.x
                     if (change.changedToUpIgnoreConsumed()) {
                         if (claimed) {
                             change.consume()
-                            onDrag(delta.x)
+                            onDrag(logicalX)
                             committed = executiveRailVisibilityGestureCommits(
-                                deltaX = delta.x,
+                                deltaX = logicalX,
                                 deltaY = delta.y,
                                 commitDistancePx = commitDistancePx,
                                 direction = direction,
@@ -166,7 +169,7 @@ internal fun Modifier.executiveRailVisibilitySwipe(
                     if (!claimed) {
                         when (
                             executiveRailVisibilityGestureDecision(
-                                deltaX = delta.x,
+                                deltaX = logicalX,
                                 deltaY = delta.y,
                                 touchSlopPx = viewConfiguration.touchSlop,
                                 direction = direction,
@@ -186,7 +189,7 @@ internal fun Modifier.executiveRailVisibilitySwipe(
                         }
                     }
                     change.consume()
-                    onDrag(delta.x)
+                    onDrag(logicalX)
                 }
             } finally {
                 if (claimed) onEnd(committed)

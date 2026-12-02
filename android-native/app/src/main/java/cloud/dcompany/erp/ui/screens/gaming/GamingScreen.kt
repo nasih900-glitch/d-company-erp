@@ -1,6 +1,9 @@
 package cloud.dcompany.erp.ui.screens.gaming
 
+import android.content.res.Configuration
 import cloud.dcompany.erp.core.auth.ShiftAccess
+import cloud.dcompany.erp.ui.ReviewLayoutController
+import cloud.dcompany.erp.ui.rememberTouchExplorationEnabled
 import cloud.dcompany.erp.ui.screens.shift.InlineShiftOpeningWorkspace
 import cloud.dcompany.erp.ui.screens.shift.ShiftBlockerActions
 
@@ -17,7 +20,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -159,11 +161,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -195,7 +196,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import cloud.dcompany.erp.core.auth.GAMING_SHIFT_ACCESS_REQUIRED_MESSAGE
-import cloud.dcompany.erp.R
 import cloud.dcompany.erp.core.auth.GamingAccess
 import cloud.dcompany.erp.core.auth.VIEW_ONLY_MESSAGE
 import cloud.dcompany.erp.core.auth.TerminalPurpose
@@ -239,6 +239,7 @@ import cloud.dcompany.erp.ui.theme.Brand
 import cloud.dcompany.erp.ui.theme.Radius
 import cloud.dcompany.erp.ui.theme.Spacing
 import cloud.dcompany.erp.ui.theme.LocalWorkspaceGlassScene
+import cloud.dcompany.erp.ui.theme.LocalWorkspaceReviewFinish
 import cloud.dcompany.erp.ui.theme.WorkspaceGlassRole
 import cloud.dcompany.erp.ui.theme.WorkspacePanelShape
 import cloud.dcompany.erp.ui.theme.WorkspaceGlassRoleStyle
@@ -610,7 +611,7 @@ internal class LegacyRecoveryBoundsState {
 }
 
 @Composable
-fun GamingScreen(
+internal fun GamingScreen(
     access: GamingAccess = GamingAccess(),
     shiftAccess: ShiftAccess = ShiftAccess(),
     focusSessionId: String? = null,
@@ -618,6 +619,7 @@ fun GamingScreen(
     onDismissFocus: () -> Unit = {},
     onOpenRetainedOrder: (String) -> Unit = {},
     vm: GamingViewModel = viewModel(),
+    reviewLayout: ReviewLayoutController? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val activeTerminal by vm.activeTerminal.collectAsStateWithLifecycle()
@@ -694,9 +696,25 @@ fun GamingScreen(
     LaunchedEffect(filters, selectedFilter, state.catalogueLoaded) {
         selectedFilter = resolveGamingFilterId(filters.map(StationFilter::id), selectedFilter, state.catalogueLoaded)
     }
-    val visibleStations = remember(state.stations, selectedFilter) {
-        state.stations.filter { selectedFilter == "all" || stationFilterId(it.type) == selectedFilter }
+    val stationOrder = reviewLayout?.state?.stationOrder.orEmpty()
+    val orderedStations = remember(state.stations, stationOrder) {
+        if (stationOrder.isEmpty()) {
+            state.stations
+        } else {
+            val stationsById = state.stations.associateBy(Station::id)
+            (stationOrder.mapNotNull(stationsById::get) + state.stations).distinctBy(Station::id)
+        }
     }
+    val visibleStations = remember(orderedStations, selectedFilter) {
+        orderedStations.filter { selectedFilter == "all" || stationFilterId(it.type) == selectedFilter }
+    }
+    val moveStation: ((String, String) -> Unit)? = reviewLayout?.let { layout ->
+        { from, to ->
+            layout.moveStation(orderedStations.map(Station::id), visibleStations.map(Station::id), from, to)
+        }
+    }
+    val touchExplorationEnabled = rememberTouchExplorationEnabled()
+    val canEditLayout = reviewLayout?.state?.locked == false && !touchExplorationEnabled
     LaunchedEffect(visibleStations, selectedCommandStationId, state.catalogueLoaded) {
         selectedCommandStationId = resolveGamingCommandStationId(
             visibleStationIds = visibleStations.map(Station::id),
@@ -853,6 +871,9 @@ fun GamingScreen(
                         vm.joinParticipant(session, customerId, name, phone, identityId)
                     },
                     onLeaveParticipant = vm::leaveParticipant,
+                    reviewLayout = reviewLayout,
+                    onReviewStationMoved = moveStation,
+                    layoutGesturesEnabled = !touchExplorationEnabled,
                 )
                 return@BoxWithConstraints
             }
@@ -1040,6 +1061,24 @@ fun GamingScreen(
             } else {
                 items(visibleStations, key = { it.id }) { station ->
                     val stationSession = state.activeFor(station.id)
+                    val reorder = if (canEditLayout && moveStation != null) {
+                        Modifier.gamingReviewStationReorder(verticalOnly = false) { distance ->
+                            val items = gridState.layoutInfo.visibleItemsInfo
+                                .filter { item -> visibleStations.any { it.id == item.key } }
+                            val source = items.find { it.key == station.id } ?: return@gamingReviewStationReorder
+                            val dropCenter = Offset(
+                                source.offset.x + source.size.width / 2f,
+                                source.offset.y + source.size.height / 2f,
+                            ) + distance
+                            val target = items.minByOrNull { item ->
+                                (dropCenter - Offset(
+                                    item.offset.x + item.size.width / 2f,
+                                    item.offset.y + item.size.height / 2f,
+                                )).getDistanceSquared()
+                            }?.key as? String
+                            if (target != null) moveStation(station.id, target)
+                        }
+                    } else Modifier
                     GamingStationCard(
                         station = station,
                         session = stationSession,
@@ -1097,6 +1136,7 @@ fun GamingScreen(
                                 it.actionId == actionId
                             }
                         },
+                        modifier = reorder,
                     onManageParticipants = {
                         android.util.Log.d("Code304Trial", "manage-click-grid")
                         vm.refreshCustomersForStart()
@@ -2041,6 +2081,10 @@ internal fun GamingCommandWorkspace(
     inlineShiftContent: @Composable (ShiftAccess, () -> Unit) -> Unit = { shift, onReturn ->
         InlineShiftOpeningWorkspace(shift, onReturn = onReturn)
     },
+    reviewLayout: ReviewLayoutController? = null,
+    onReviewStationMoved: ((stationId: String, targetId: String) -> Unit)? = null,
+    layoutGesturesEnabled: Boolean = true,
+    showAlarmPermissionNotice: Boolean = true,
 ) {
     // Selection and expansion share the station board's scroll owner.
     val compactListState = rememberLazyListState()
@@ -2048,6 +2092,27 @@ internal fun GamingCommandWorkspace(
     val selectedStation = visibleStations.firstOrNull { it.id == selectedStationId }
         ?: visibleStations.firstOrNull()
     val expandedStationId = selectedStation?.id?.takeIf { showDetail }
+    val configuration = LocalConfiguration.current
+    val reviewPanelKey = if (reviewLayout != null && expandedStationId != null) {
+        val orientation = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            "landscape"
+        } else {
+            "portrait"
+        }
+        "$orientation:$expandedStationId"
+    } else null
+    val reviewPanel = reviewPanelKey?.let { reviewLayout?.state?.panels?.get(it) }
+    val paneTucked = reviewPanel?.tucked == true
+    val paneDropped = reviewPanel?.xFraction != null && reviewPanel.yFraction != null
+    val canEditReviewLayout = reviewLayout?.state?.locked == false && layoutGesturesEnabled
+    if (reviewLayout != null) {
+        DisposableEffect(reviewLayout, reviewPanelKey) {
+            reviewLayout.activePanelKey = reviewPanelKey
+            onDispose {
+                if (reviewLayout.activePanelKey == reviewPanelKey) reviewLayout.activePanelKey = null
+            }
+        }
+    }
     val selectedStationIndex = visibleStations.indexOfFirst { it.id == selectedStation?.id }
     val selectedSession = selectedStation?.let { state.activeFor(it.id) }
     val stationStartSelections = rememberGamingStationStartSelections(state.stations, state.packages)
@@ -2177,7 +2242,11 @@ internal fun GamingCommandWorkspace(
                     val bookedPackageId = selectedSession?.effectivePackageId ?: selectedSession?.packageId
                     if (bookedPackageId != null) startSelection.selectedPackageId.value = bookedPackageId
                 }
-                val fixedTabletWorkspace = LocalConfiguration.current.screenWidthDp >= 900
+                val density = LocalDensity.current
+                val paneWidth = with(density) { boardViewportSize.width.toDp() }
+                val stackedLayout = paneWidth < 640.dp * density.fontScale.coerceAtLeast(1f)
+                val fixedTabletWorkspace =
+                    !stackedLayout && paneWidth >= 720.dp && expansionHeight >= 208.dp
                 Column(
                 paneModifier.then(
                     if (fixedTabletWorkspace) Modifier else Modifier.verticalScroll(
@@ -2204,108 +2273,9 @@ internal fun GamingCommandWorkspace(
                     artworkAvailable = gamingStationArtworkSpec(selectedStation.type) != null,
                     wide = fixedTabletWorkspace,
                 )
-                Row(
-                    Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                if (selectedWorkspaceGeometry.showArtwork) {
-                    BoxWithConstraints(
-                        Modifier.width(selectedWorkspaceGeometry.artworkWidth)
-                            .fillMaxHeight()
-                            .testTag("gaming-focal-art-zone"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        gamingFittedStationArtworkSize(
-                            type = selectedStation.type,
-                            maxWidth = maxWidth,
-                            maxHeight = maxHeight,
-                        )?.let { artworkSize ->
-                            GamingStationArtwork(
-                                type = selectedStation.type,
-                                modifier = Modifier.size(artworkSize)
-                                    .testTag("gaming-focal-art-${selectedStation.id}"),
-                            )
-                        }
-                    }
-                }
-                if (selectedWorkspaceGeometry.fourZone) {
-                    Column(
-                        Modifier.width(selectedWorkspaceGeometry.identityWidth)
-                            .fillMaxHeight()
-                            .testTag("gaming-selected-identity-zone"),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    ) {
-                        Text(
-                            if (selectedSession == null) "START SESSION" else "SESSION STATUS",
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            selectedStation.name,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            if (selectedSession == null) {
-                                "Available · select a published duration"
-                            } else {
-                                selectedHeroPresentation?.statusLabel
-                                    ?: selectedSession.status.replaceFirstChar(Char::titlecase)
-                            },
-                            modifier = Modifier.testTag("gaming-selected-status"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        selectedSession?.let { current ->
-                            RemoteSensitiveContent {
-                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        "Customer",
-                                        modifier = Modifier.testTag("gaming-selected-customer-context-label"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Normal,
-                                    )
-                                    Text(
-                                        gamingSelectedSessionIdentityLabel(
-                                            session = current,
-                                            participants = state.participantsFor(current),
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                            .testTag("gaming-selected-identity"),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                        if (selectedSession == null) {
-                            durationChoices.firstOrNull {
-                                it.packageId == startSelection.selectedPackageId.value
-                            }?.let { selectedDuration ->
-                                ExpectedSessionFinishPreview(selectedDuration.minutes)
-                            }
-                        }
-                    }
-                }
+                val instrument: @Composable (Modifier) -> Unit = { instrumentModifier ->
                 BoxWithConstraints(
-                    Modifier.then(
-                        if (selectedWorkspaceGeometry.showArtwork) {
-                            Modifier.width(selectedWorkspaceGeometry.dialSlotWidth)
-                        } else {
-                            Modifier.weight(0.62f)
-                        },
-                    ).testTag("gaming-ring-host"),
+                    instrumentModifier.testTag("gaming-ring-host"),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     val measuredDialSize = gamingMeasuredInlineDialSize(
@@ -2334,7 +2304,7 @@ internal fun GamingCommandWorkspace(
                             gestureContextKey = selectedStation.id,
                             tariffUnavailable = durationChoices.isEmpty(),
                         )
-                        if (selectedSession == null && !selectedWorkspaceGeometry.fourZone) {
+                        if (selectedSession == null && !stackedLayout && !selectedWorkspaceGeometry.fourZone) {
                             durationChoices.firstOrNull {
                                 it.packageId == startSelection.selectedPackageId.value
                             }?.let { selectedDuration ->
@@ -2369,15 +2339,10 @@ internal fun GamingCommandWorkspace(
                         GamingStationArtwork(selectedStation.type, Modifier.size(180.dp))
                     }
                 }
+                }
+                val details: @Composable (Modifier) -> Unit = { detailModifier ->
                 Column(
-                    Modifier.then(
-                        if (selectedWorkspaceGeometry.showArtwork) {
-                            Modifier.weight(1f)
-                                .widthIn(min = selectedWorkspaceGeometry.detailMinimumWidth)
-                        } else {
-                            Modifier.weight(0.38f)
-                        },
-                    )
+                    detailModifier
                         .then(if (fixedTabletWorkspace) Modifier.fillMaxHeight() else Modifier)
                         .testTag("gaming-detail-viewport"),
                 ) {
@@ -2400,6 +2365,11 @@ internal fun GamingCommandWorkspace(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelMedium,
                         )
+                        if (stackedLayout && selectedSession == null) {
+                            durationChoices.firstOrNull {
+                                it.packageId == startSelection.selectedPackageId.value
+                            }?.let { ExpectedSessionFinishPreview(it.minutes) }
+                        }
                         selectedSession?.let { current ->
                             RemoteSensitiveContent {
                                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -2708,6 +2678,122 @@ internal fun GamingCommandWorkspace(
                 }
                 }
                 }
+                if (stackedLayout) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        instrument(Modifier.fillMaxWidth())
+                        details(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        if (selectedWorkspaceGeometry.showArtwork) {
+                            BoxWithConstraints(
+                                Modifier.width(selectedWorkspaceGeometry.artworkWidth)
+                                    .fillMaxHeight()
+                                    .testTag("gaming-focal-art-zone"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                gamingFittedStationArtworkSize(
+                                    type = selectedStation.type,
+                                    maxWidth = maxWidth,
+                                    maxHeight = maxHeight,
+                                )?.let { artworkSize ->
+                                    GamingStationArtwork(
+                                        type = selectedStation.type,
+                                        modifier = Modifier.size(artworkSize)
+                                            .testTag("gaming-focal-art-${selectedStation.id}"),
+                                    )
+                                }
+                            }
+                        }
+                        if (selectedWorkspaceGeometry.fourZone) {
+                            Column(
+                                Modifier.width(selectedWorkspaceGeometry.identityWidth)
+                                    .fillMaxHeight()
+                                    .testTag("gaming-selected-identity-zone"),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                            ) {
+                                Text(
+                                    if (selectedSession == null) "START SESSION" else "SESSION STATUS",
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    selectedStation.name,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    if (selectedSession == null) {
+                                        "Available · select a published duration"
+                                    } else {
+                                        selectedHeroPresentation?.statusLabel
+                                            ?: selectedSession.status.replaceFirstChar(Char::titlecase)
+                                    },
+                                    modifier = Modifier.testTag("gaming-selected-status"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                selectedSession?.let { current ->
+                                    RemoteSensitiveContent {
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                "Customer",
+                                                modifier = Modifier.testTag("gaming-selected-customer-context-label"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Normal,
+                                            )
+                                            Text(
+                                                gamingSelectedSessionIdentityLabel(
+                                                    session = current,
+                                                    participants = state.participantsFor(current),
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                                    .testTag("gaming-selected-identity"),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (selectedSession == null) {
+                                    durationChoices.firstOrNull {
+                                        it.packageId == startSelection.selectedPackageId.value
+                                    }?.let { selectedDuration ->
+                                        ExpectedSessionFinishPreview(selectedDuration.minutes)
+                                    }
+                                }
+                            }
+                        }
+                        instrument(
+                            if (selectedWorkspaceGeometry.showArtwork) {
+                                Modifier.width(selectedWorkspaceGeometry.dialSlotWidth)
+                            } else {
+                                Modifier.weight(0.62f)
+                            },
+                        )
+                        details(
+                            if (selectedWorkspaceGeometry.showArtwork) {
+                                Modifier.weight(1f).widthIn(min = selectedWorkspaceGeometry.detailMinimumWidth)
+                            } else {
+                                Modifier.weight(0.38f)
+                            },
+                        )
+                    }
+                }
                 }
             } }
         }
@@ -2716,7 +2802,6 @@ internal fun GamingCommandWorkspace(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         GamingAmbientBackdrop()
         val density = LocalDensity.current
-        val configuration = LocalConfiguration.current
         val layoutPolicy = gamingWorkspaceLayoutPolicy(
             availableWidth = maxWidth,
             availableHeight = maxHeight,
@@ -2754,10 +2839,10 @@ internal fun GamingCommandWorkspace(
                             .testTag("gaming-notice-rail"),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
-                        GamingAlarmPermissionCard(wide = layoutPolicy.wide)
+                        if (showAlarmPermissionNotice) GamingAlarmPermissionCard(wide = layoutPolicy.wide)
                         GamingCleanupAcknowledgementBanner(state, onRefresh)
                     }
-                } else {
+                } else if (showAlarmPermissionNotice) {
                     GamingAlarmPermissionCard(
                         wide = layoutPolicy.wide,
                         modifier = Modifier.fillMaxWidth()
@@ -2810,9 +2895,18 @@ internal fun GamingCommandWorkspace(
                 // scroll owner. Selection never replaces the board, so nearby
                 // stations remain visible and operational state changes do not
                 // recreate the station-keyed control/dial subtree.
+                val reviewPlacement = if (reviewLayout != null && reviewPanelKey != null) {
+                    remember(reviewLayout, reviewPanelKey) {
+                        GamingReviewPanelPlacement(reviewLayout, reviewPanelKey)
+                    }
+                } else null
+                val measureReviewViewport = if (reviewPlacement != null) {
+                    Modifier.onGloballyPositioned { reviewPlacement.viewport = it }
+                } else Modifier
                 BoxWithConstraints(
                     Modifier.fillMaxWidth().weight(1f)
-                        .testTag("gaming-board-and-controls"),
+                        .testTag("gaming-board-and-controls")
+                        .then(measureReviewViewport),
                 ) {
                 // The inner constraints can briefly retain the reclaimed IME viewport
                 // after dismissal. Derive the normal budget from the outer viewport and
@@ -2859,9 +2953,23 @@ internal fun GamingCommandWorkspace(
                     var itemIndex = if (scrollBoardChromeForIme) 2 else 1
                     visibleStations.forEach { station ->
                         put(station.id, itemIndex++)
-                        if (station.id == expandedStationId) itemIndex++
+                        if (station.id == expandedStationId && !paneTucked) itemIndex++
                     }
                 })
+                if (reviewPanelKey != null && expandedStationId != null) {
+                    var paneWasAway by remember(reviewLayout, reviewPanelKey) { mutableStateOf(false) }
+                    val paneAway = paneDropped || paneTucked
+                    LaunchedEffect(reviewLayout, reviewPanelKey, paneAway) {
+                        val returning = paneWasAway && !paneAway
+                        paneWasAway = paneAway
+                        if (returning) {
+                            withFrameNanos { }
+                            stationRowIndices[expandedStationId]?.let { index ->
+                                compactListState.animateScrollToItem(index, scrollOffset = selectedRowScrollOffset)
+                            }
+                        }
+                    }
+                }
                 val boardViewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
                 // Padding rounds each side independently before the table content is measured.
                 val showHeaderOptions = with(density) {
@@ -2870,8 +2978,36 @@ internal fun GamingCommandWorkspace(
                 val showRowPricing = with(density) {
                     (boardViewportSize.width - 2 * Spacing.xs.roundToPx()).toDp() >= 900.dp
                 }
+                fun selectRow(stationId: String) {
+                    onSelectStation(stationId)
+                    compactScrollScope.launch {
+                        withFrameNanos { }
+                        stationRowIndices[stationId]?.let { index ->
+                            compactListState.animateScrollToItem(index, scrollOffset = selectedRowScrollOffset)
+                        }
+                    }
+                }
+                val stationSwipe = if (reviewLayout != null && layoutGesturesEnabled) {
+                    Modifier.gamingReviewStationSwipe { direction ->
+                        visibleStations.getOrNull(selectedStationIndex + direction)?.let { selectRow(it.id) }
+                    }
+                } else Modifier
+                val paneContent: @Composable () -> Unit = {
+                    GamingGlassContent(WorkspaceGlassRole.PANEL) {
+                        controlPane(
+                            Modifier.fillMaxSize()
+                                .clip(GamingExpansionShape)
+                                .gamingGlass(WorkspaceGlassRole.PANEL, GamingExpansionShape)
+                                .testTag("gaming-control-pane"),
+                            compactHeight && startBlockMessage != null,
+                            inlineDialSize,
+                            boardViewportSize,
+                            inlineExpansionHeight,
+                        )
+                    }
+                }
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().testTag("gaming-station-board"),
+                    modifier = Modifier.fillMaxSize().then(stationSwipe).testTag("gaming-station-board"),
                     state = compactListState,
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                     contentPadding = PaddingValues(bottom = Spacing.lg),
@@ -2890,18 +3026,26 @@ internal fun GamingCommandWorkspace(
                     }
                     visibleStations.forEach { station ->
                         item(key = "station-row-${station.id}") {
-                            val session = state.activeFor(station.id)
-                            val selectRow: () -> Unit = {
-                                onSelectStation(station.id)
-                                compactScrollScope.launch {
-                                    withFrameNanos { }
-                                    stationRowIndices[station.id]?.let { index ->
-                                        compactListState.animateScrollToItem(
-                                            index, scrollOffset = selectedRowScrollOffset,
-                                        )
+                            val move = if (canEditReviewLayout && onReviewStationMoved != null) {
+                                Modifier.gamingReviewStationReorder { distance ->
+                                    val prefix = "station-row-"
+                                    val rows = compactListState.layoutInfo.visibleItemsInfo.filter {
+                                        (it.key as? String)?.startsWith(prefix) == true
+                                    }
+                                    val from = rows.find { it.key == prefix + station.id }
+                                    if (from != null) {
+                                        val dropCenter = from.offset + from.size / 2f + distance.y
+                                        val target = rows.minByOrNull {
+                                            kotlin.math.abs(it.offset + it.size / 2f - dropCenter)
+                                        }
+                                        if (target != null && target != from) {
+                                            onReviewStationMoved(station.id, (target.key as String).removePrefix(prefix))
+                                        }
                                     }
                                 }
-                            }
+                            } else Modifier
+                            val session = state.activeFor(station.id)
+                            val selectStationRow = { selectRow(station.id) }
                             val directEnd = session?.status in setOf("active", "paused")
                             val directEndEnabled = directEnd && session != null &&
                                 gamingSessionActionsEnabled(
@@ -2919,6 +3063,7 @@ internal fun GamingCommandWorkspace(
                                 else -> "Open"
                             }
                             GamingStationTableRow(
+                                modifier = move,
                                 station = station,
                                 session = session,
                                 sessionAddons = session?.let(state::addonsFor).orEmpty(),
@@ -2939,37 +3084,64 @@ internal fun GamingCommandWorkspace(
                                 rowHeight = rowHeight,
                                 compactStatusColumnWidth = compactStatusColumnWidth,
                                 showPricing = showRowPricing,
-                                onSelect = selectRow,
-                                onToggleDetails = if (station.id == expandedStationId) onBackToBoard else selectRow,
+                                onSelect = selectStationRow,
+                                onToggleDetails = if (station.id == expandedStationId) onBackToBoard else selectStationRow,
                                 onPrimaryAction = {
                                     if (directEnd && session != null) onStop(station, session)
-                                    else selectRow()
+                                    else selectStationRow()
                                 },
                             )
                         }
-                        if (station.id == expandedStationId) {
+                        if (station.id == expandedStationId && !paneTucked) {
                             item(key = "station-controls-${station.id}") {
+                                val measureInlineSlot = if (reviewPlacement != null) {
+                                    Modifier.onGloballyPositioned { reviewPlacement.inlineSlot = it }
+                                } else Modifier
                                 Box(
                                     Modifier.fillMaxWidth().height(inlineExpansionHeight)
                                         .bringIntoViewRequester(selectedExpansionView)
-                                        .testTag("gaming-inline-expansion-${station.id}"),
+                                        .testTag("gaming-inline-expansion-${station.id}")
+                                        .then(measureInlineSlot),
                                 ) {
-                                    GamingGlassContent(WorkspaceGlassRole.PANEL) {
-                                        controlPane(
-                                            Modifier.fillMaxSize()
-                                                .clip(GamingExpansionShape)
-                                                .gamingGlass(WorkspaceGlassRole.PANEL, GamingExpansionShape)
-                                                .testTag("gaming-control-pane"),
-                                            compactHeight && startBlockMessage != null,
-                                            inlineDialSize,
-                                            boardViewportSize,
-                                            inlineExpansionHeight,
-                                        )
+                                    if (reviewPlacement == null) {
+                                        paneContent()
+                                    } else if (!paneDropped) {
+                                        val panelMotion = if (canEditReviewLayout) {
+                                            Modifier.gamingReviewPanelMotion(reviewPlacement)
+                                        } else Modifier
+                                        Box(Modifier.fillMaxSize().then(panelMotion)) {
+                                            paneContent()
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+                if (paneDropped && !paneTucked && reviewPlacement != null) {
+                    val paneHeightPx = with(density) { inlineExpansionHeight.roundToPx() }
+                    val panelMotion = if (canEditReviewLayout) {
+                        Modifier.gamingReviewPanelMotion(reviewPlacement)
+                    } else Modifier
+                    // The overlay starts after release. The LazyColumn keeps the inline slot,
+                    // and the pane's station draft is owned by the workspace across both hosts.
+                    Box(
+                        Modifier.absoluteOffset { reviewPlacement.offset(boardViewportSize, paneHeightPx) }
+                            .fillMaxWidth().height(inlineExpansionHeight)
+                            .then(stationSwipe)
+                            .testTag("gaming-dropped-panel")
+                            .then(panelMotion),
+                    ) {
+                        paneContent()
+                    }
+                }
+                if (paneTucked && reviewLayout != null && reviewPanelKey != null && selectedStation != null) {
+                    ErpButton(
+                        text = "Restore ${selectedStation.name}",
+                        modifier = Modifier.align(Alignment.CenterEnd).testTag("gaming-restore-panel"),
+                        intent = ActionIntent.Secondary,
+                        onClick = { reviewLayout.restoreTuckedPanel(reviewPanelKey) },
+                    )
                 }
                 }
             }
@@ -3303,22 +3475,36 @@ private fun GamingStationTableRow(
     onSelect: () -> Unit,
     onToggleDetails: () -> Unit,
     onPrimaryAction: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val shouldTick = session?.status == "active" ||
         (session?.status == "starting" && session.localState == GamingSessionState.START_PENDING)
     val frozenMillis = remember(session?.id, session?.status) { System.currentTimeMillis() }
-    val nowMillis = if (shouldTick) wallClock.value else frozenMillis
-    val row = gamingStationRowProjection(
-        station = station,
-        session = session,
-        packages = packages,
-        hasActiveAddons = sessionAddons.any { !it.voided && !it.isRejectedLocalAdd() },
-        combinedBillSnapshotMinor = combinedBillSnapshotMinor,
-        nowMillis = nowMillis,
-    )
-    val presentation = row.presentation
-    val timerValue = row.timerValue
-    val pricingValue = row.pricingValue
+    val hasActiveAddons = sessionAddons.any { !it.voided && !it.isRejectedLocalAdd() }
+    val row = remember(
+        station, session, packages, hasActiveAddons, combinedBillSnapshotMinor,
+        wallClock, shouldTick, frozenMillis,
+    ) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            gamingStationRowProjection(
+                station = station,
+                session = session,
+                packages = packages,
+                hasActiveAddons = hasActiveAddons,
+                combinedBillSnapshotMinor = combinedBillSnapshotMinor,
+                nowMillis = if (shouldTick) wallClock.value else frozenMillis,
+            )
+        }
+    }
+    // Timers update within the label; the row and its controls only need to
+    // recompose for a status change or a different price.
+    val presentation by remember(row) {
+        derivedStateOf(structuralEqualityPolicy()) { row.value.presentation }
+    }
+    val pricingValue by remember(row) {
+        derivedStateOf(structuralEqualityPolicy()) { row.value.pricingValue }
+    }
+    val stationNameWeight = if (LocalWorkspaceReviewFinish.current) FontWeight.SemiBold else FontWeight.Medium
     val accent = statusColor(presentation.tone)
     val glassRole = gamingStationGlassRole(selected)
     val glass = gamingGlassStyle(glassRole)
@@ -3327,7 +3513,7 @@ private fun GamingStationTableRow(
         day = MaterialTheme.colorScheme.background.luminance() > 0.5f,
     )
     Row(
-        Modifier.fillMaxWidth().height(rowHeight)
+        modifier.fillMaxWidth().height(rowHeight)
             .clip(GamingTableShape)
             .gamingGlass(glassRole, GamingTableShape)
             .then(
@@ -3338,7 +3524,8 @@ private fun GamingStationTableRow(
             .testTag("gaming-station-${station.id}")
             .semantics {
                 this.selected = selected
-                contentDescription = "${station.name}. ${presentation.statusLabel}. $timerValue. $pricingValue. Select station"
+                contentDescription = "${station.name}. ${presentation.statusLabel}. " +
+                    "${row.value.timerValue}. $pricingValue. Select station"
             }
             .padding(
                 horizontal = Spacing.xs,
@@ -3360,7 +3547,7 @@ private fun GamingStationTableRow(
                 station.name,
                 color = glass.primaryContent,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
+                fontWeight = stationNameWeight,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -3388,7 +3575,7 @@ private fun GamingStationTableRow(
         ) {
             RemoteSensitiveContent {
                 Text(
-                    timerValue,
+                    row.value.timerValue,
                     color = accent,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
@@ -4272,7 +4459,6 @@ private fun gamingHeroShowsStopAction(
     ) && (presentationState != StationVisualState.Paused || session.pausedAt != null)
 
 internal data class GamingStationArtworkSpec(
-    val resourceId: Int,
     val sourceWidthPx: Int,
     val sourceHeightPx: Int,
 ) {
@@ -4281,11 +4467,11 @@ internal data class GamingStationArtworkSpec(
 
 internal fun gamingStationArtworkSpec(type: String): GamingStationArtworkSpec? =
     when (stationFilterId(type)) {
-        "ps5" -> GamingStationArtworkSpec(R.drawable.station_console, 900, 717)
-        "racing" -> GamingStationArtworkSpec(R.drawable.station_racing, 900, 749)
-        "vr" -> GamingStationArtworkSpec(R.drawable.station_vr, 900, 600)
-        "shisha" -> GamingStationArtworkSpec(R.drawable.station_shisha, 900, 1_075)
-        "streaming" -> GamingStationArtworkSpec(R.drawable.station_streaming, 900, 750)
+        "ps5" -> GamingStationArtworkSpec(900, 717)
+        "racing" -> GamingStationArtworkSpec(900, 749)
+        "vr" -> GamingStationArtworkSpec(900, 600)
+        "shisha" -> GamingStationArtworkSpec(900, 1_075)
+        "streaming" -> GamingStationArtworkSpec(900, 750)
         else -> null
     }
 
@@ -4299,28 +4485,6 @@ internal fun gamingFittedStationArtworkSize(
     val widthFromHeight = maxHeight * spec.aspectRatio
     val width = minOf(maxWidth, widthFromHeight)
     return DpSize(width, width / spec.aspectRatio)
-}
-
-@Composable
-private fun GamingStationArtwork(type: String, modifier: Modifier = Modifier) {
-    val artwork = gamingStationArtworkSpec(type)
-    if (artwork != null) {
-        Image(
-            painter = painterResource(artwork.resourceId),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = modifier,
-        )
-    } else {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Icon(
-                stationTypeIcon(type),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(56.dp),
-            )
-        }
-    }
 }
 
 private fun compactStationTitle(name: String): String = when {
@@ -6141,10 +6305,6 @@ private fun StationBody(
     showPrimaryValue: Boolean = true,
     showCustomerIdentity: Boolean = true,
 ) {
-    // Read the 1 Hz state in this small body rather than invalidating the
-    // complete station card. Paused/stopping sessions retain their previous
-    // frozen/captured-time behavior; server data still determines billing.
-    val nowMillis = if (shouldTick) wallClock.value else frozenMillis
     val startedLabel = remember(session?.startAt, session?.timerMinutes) {
         val started = session?.startAt?.businessClockTime()
         buildString {
@@ -6217,9 +6377,11 @@ private fun StationBody(
                         fontWeight = FontWeight.Bold,
                     )
                 } else {
-                    val elapsed = session?.let { elapsedMillis(it, nowMillis) } ?: 0L
-                    NumericValue(
-                        value = formatElapsed(elapsed),
+                    StationElapsedValue(
+                        session = session,
+                        wallClock = wallClock,
+                        shouldTick = shouldTick,
+                        frozenMillis = frozenMillis,
                         color = if (presentation.state in setOf(StationVisualState.Overtime, StationVisualState.StopFailed)) {
                             MaterialTheme.colorScheme.operationalDanger
                         } else if (presentation.state in setOf(StationVisualState.Starting, StationVisualState.Paused)) {
@@ -6227,7 +6389,6 @@ private fun StationBody(
                         } else {
                             MaterialTheme.colorScheme.operationalGood
                         },
-                        style = MaterialTheme.typography.headlineMedium,
                     )
                 }
             }
@@ -6301,45 +6462,14 @@ private fun StationBody(
                 }
             }
             session?.let { running ->
-                val currentAmount = estimatedCurrentAmountMinor(running, nowMillis)
-                if (currentAmount != null) {
-                    Text(
-                        if (running.isPackageBilling()) {
-                            "Booked package · ${currentAmount.asRupees()}"
-                        } else {
-                            "Estimated now · ${currentAmount.asRupees()}"
-                        },
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                gamingActivePackageItemsSubtotalMinor(
+                StationBillingValues(
+                    session = running,
+                    wallClock = wallClock,
+                    shouldTick = shouldTick,
+                    frozenMillis = frozenMillis,
                     presentationState = presentation.state,
-                    packageBilling = running.isPackageBilling(),
-                    currentAmountMinor = currentAmount,
                     combinedBillSnapshotMinor = combinedBillSnapshotMinor,
-                )?.let { subtotalMinor ->
-                    RemoteSensitiveContent {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "Current booked + items subtotal · ${subtotalMinor.asRupees()}",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.testTag("gaming-active-package-subtotal"),
-                            )
-                            Text(
-                                "Added players/controllers are separate",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.testTag(
-                                    "gaming-active-package-subtotal-qualifier",
-                                ),
-                            )
-                        }
-                    }
-                }
+                )
                 sessionAuthorityMessage(
                     running,
                     activeShiftId,
@@ -6454,6 +6584,84 @@ internal fun gamingActivePackageItemsSubtotalMinor(
         return null
     }
     return combinedBillSnapshotMinor.takeIf { itemAmount > 0L }
+}
+
+// Keep each clock subscription with its changing value so the station body
+// can retain its static labels, customer details and ownership guidance.
+@Composable
+private fun StationElapsedValue(
+    session: GameSession?,
+    wallClock: State<Long>,
+    shouldTick: Boolean,
+    frozenMillis: Long,
+    color: Color,
+) {
+    val elapsed = session?.let {
+        elapsedMillis(it, if (shouldTick) wallClock.value else frozenMillis)
+    } ?: 0L
+    NumericValue(
+        value = formatElapsed(elapsed),
+        color = color,
+        style = MaterialTheme.typography.headlineMedium,
+    )
+}
+
+@Composable
+private fun StationBillingValues(
+    session: GameSession,
+    wallClock: State<Long>,
+    shouldTick: Boolean,
+    frozenMillis: Long,
+    presentationState: StationVisualState,
+    combinedBillSnapshotMinor: Long?,
+) {
+    val packageBilling = session.isPackageBilling()
+    val currentAmount = remember(session, wallClock, shouldTick, frozenMillis) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            // A locked package price never depends on the clock. An hourly
+            // estimate only needs to recompose when its rounded value changes.
+            val nowMillis = if (shouldTick && !packageBilling) wallClock.value else frozenMillis
+            estimatedCurrentAmountMinor(session, nowMillis)
+        }
+    }.value
+    if (currentAmount != null) {
+        Text(
+            if (packageBilling) {
+                "Booked package · ${currentAmount.asRupees()}"
+            } else {
+                "Estimated now · ${currentAmount.asRupees()}"
+            },
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+    gamingActivePackageItemsSubtotalMinor(
+        presentationState = presentationState,
+        packageBilling = packageBilling,
+        currentAmountMinor = currentAmount,
+        combinedBillSnapshotMinor = combinedBillSnapshotMinor,
+    )?.let { subtotalMinor ->
+        RemoteSensitiveContent {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "Current booked + items subtotal · ${subtotalMinor.asRupees()}",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("gaming-active-package-subtotal"),
+                )
+                Text(
+                    "Added players/controllers are separate",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.testTag(
+                        "gaming-active-package-subtotal-qualifier",
+                    ),
+                )
+            }
+        }
+    }
 }
 
 internal fun stationPresentation(
@@ -10225,7 +10433,7 @@ internal fun canAmendGamingPackageTo30(
 private fun Int.asControllerCount(): String =
     "$this extra ${if (this == 1) "controller" else "controllers"}"
 
-private fun stationFilters(stations: List<Station>): List<StationFilter> {
+internal fun stationFilters(stations: List<Station>): List<StationFilter> {
     val order = listOf("ps5", "racing", "vr", "streaming", "shisha", "other")
     val labels = mapOf(
         "all" to "All",

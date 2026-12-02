@@ -36,9 +36,13 @@ internal enum class CreatedEnrollmentNextStep { POST_SAME_INTENT, ACTIVE_CHECKPO
 
 /** Selection only; this neither authenticates nor resolves an unknown by itself. */
 internal suspend fun createdEnrollmentNextStep(hasFinishedUnknown: Boolean,
-    observeExactKey: suspend () -> Boolean, originalAndExpectedCurrent: () -> Boolean): CreatedEnrollmentNextStep {
+    freshEnrollmentReady: () -> Boolean, observeExactKey: suspend () -> Boolean,
+    originalAndExpectedCurrent: () -> Boolean): CreatedEnrollmentNextStep {
     if (!originalAndExpectedCurrent()) return CreatedEnrollmentNextStep.HELD
-    if (!hasFinishedUnknown) return CreatedEnrollmentNextStep.POST_SAME_INTENT
+    if (!hasFinishedUnknown) {
+        return if (freshEnrollmentReady()) CreatedEnrollmentNextStep.POST_SAME_INTENT
+        else CreatedEnrollmentNextStep.HELD
+    }
     if (observeExactKey()) return CreatedEnrollmentNextStep.ACTIVE_CHECKPOINTED
     return if (originalAndExpectedCurrent()) CreatedEnrollmentNextStep.POST_SAME_INTENT else CreatedEnrollmentNextStep.HELD
 }

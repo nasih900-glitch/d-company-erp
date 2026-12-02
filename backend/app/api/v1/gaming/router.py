@@ -41,6 +41,7 @@ from app.core.middleware import parse_client_version_code
 from app.core.permissions import require_permission, requires
 from app.core.pricing_lock import require_pricing_unlock
 from app.core.roles import has_owner_role
+from app.core.roles import has_owner_role
 from app.core.tenant import TenantContext
 from app.core.timezone import company_timezone, local_date_bounds_utc, local_today
 from app.models import (
@@ -76,7 +77,11 @@ from app.models import (
     User,
 )
 from app.models.gaming import GamingPauseEvent
-from app.services.audit.events import record_operation
+from app.services.audit.events import (
+    GAMING_STATION_SERVICE_ACTION,
+    GAMING_STATION_TRANSFER_ACTION,
+    record_operation,
+)
 from app.services.customers.deletion_fence import (
     MAX_DIRECTORY_REVISION,
     lock_customer_directory,
@@ -94,6 +99,11 @@ from app.services.gaming.billing_mode import (
     resolved_billing_mode,
 )
 from app.services.gaming.void import create_retained_addon_order
+from app.services.gaming.station_service import (
+    latest_station_service,
+    recorded_service_at,
+    station_service_events,
+)
 from app.services.gaming.pause_clock import (
     billable_whole_minutes,
     completed_pause_ms,
@@ -920,7 +930,7 @@ def _session_void_elapsed_ms(
     *,
     server_now: datetime | None = None,
 ) -> int | None:
-    """Return the server-authoritative play meter used by Void policy.
+    """Return the server-authoritative play meter for Void and transfer evidence.
 
     A pre-0068 paused row without ``paused_at`` has no trustworthy frozen play
     boundary.  It remains voidable with a reason, but callers must not infer a
@@ -3069,6 +3079,86 @@ async def delete_station(
     await session.flush()
 
 
+class StationServiceCapture(BaseModel):
+    expected_branch_id: UUID
+    expected_actor_user_id: UUID
+    expected_terminal_id: UUID | None = None
+    expected_service_at: datetime | None = None
+
+
+class StationServiceReceipt(BaseModel):
+    station_id: UUID
+    branch_id: UUID
+    serviced_at: datetime
+
+
+@router.post("/stations/{station_id}/service", response_model=StationServiceReceipt)
+async def record_station_service(
+    station_id: UUID,
+    payload: StationServiceCapture,
+    request: Request,
+    session: SessionDep,
+    tenant: TenantContext = Depends(requires("analytics.read", "gaming.write")),
+) -> StationServiceReceipt:
+    if not has_owner_role(tenant.roles):
+        raise ForbiddenError("Only a business owner can record equipment service.")
+    branch_id = _current_gaming_branch_id(tenant)
+    if (
+        payload.expected_branch_id != branch_id
+        or payload.expected_actor_user_id != tenant.user_id
+        or payload.expected_terminal_id != tenant.terminal_id
+    ):
+        raise ConflictError("The workspace changed. Reopen the station details and review it.")
+    key, request_hash = _require_idempotency(request)
+    replay = await check_or_reserve(
+        session, key=key, request_hash=request_hash,
+        user_id=tenant.user_id, terminal_id=tenant.terminal_id,
+    )
+    station = await _operational_station(
+        session, company_id=tenant.company_id, branch_id=branch_id,
+        station_id=station_id, for_update=True,
+    )
+    if station is None:
+        raise NotFoundError("station not found")
+    if replay is not None:
+        receipt = StationServiceReceipt.model_validate(replay["body"])
+        if receipt.branch_id != branch_id:
+            raise NotFoundError("station not found")
+        return receipt
+
+    retained_event = await session.scalar(
+        station_service_events(tenant.company_id, branch_id, station_id).where(
+            AuditLog.operation_id == key,
+        )
+    )
+    if retained_event is not None:
+        if (
+            retained_event.actor_user_id != tenant.user_id
+            or retained_event.terminal_id != tenant.terminal_id
+            or retained_event.after.get("request_hash") != request_hash
+        ):
+            raise IdempotencyConflict("Service action key belongs to another request.")
+        serviced_at = recorded_service_at(retained_event)
+    else:
+        current = await latest_station_service(session, tenant.company_id, branch_id, station_id)
+        if payload.expected_service_at != current:
+            raise ConflictError("The service record changed. Reopen the station details and review it.")
+        serviced_at = datetime.now(timezone.utc)
+        record_operation(
+            session, company_id=tenant.company_id, actor_user_id=tenant.user_id,
+            terminal_id=tenant.terminal_id, action=GAMING_STATION_SERVICE_ACTION,
+            entity_type="Station", entity_id=station_id, operation_id=key,
+            after={
+                "branch_id": str(branch_id),
+                "serviced_at": serviced_at.isoformat(),
+                "request_hash": request_hash,
+            },
+        )
+    receipt = StationServiceReceipt(station_id=station_id, branch_id=branch_id, serviced_at=serviced_at)
+    await store_response(session, key=key, status_code=200, body=receipt.model_dump(mode="json"))
+    return receipt
+
+
 @router.get("/packages", response_model=list[GamingPackageRead])
 async def list_packages(
     session: SessionDep,
@@ -4014,6 +4104,21 @@ async def transfer_session(
             )
         if blocking:
             raise ConflictError("Target station already has a running session.")
+        record_operation(
+            session,
+            company_id=tenant.company_id,
+            actor_user_id=tenant.user_id,
+            terminal_id=tenant.terminal_id,
+            action=GAMING_STATION_TRANSFER_ACTION,
+            entity_type="GamingSession",
+            entity_id=gs.id,
+            operation_id=idempotency_key,
+            before={"station_id": str(source.id)},
+            after={
+                "station_id": str(target.id),
+                "play_elapsed_ms": _session_void_elapsed_ms(gs),
+            },
+        )
         # Deliberately change only station_id. Historical rate, package,
         # controller surcharge, timer, and source shift remain locked in.
         gs.station_id = target.id

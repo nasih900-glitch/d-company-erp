@@ -302,10 +302,23 @@ private val KeyboardFocusRippleConfiguration = RippleConfiguration(
     ),
 )
 
+private val RefinedDCompanyTypography = DCompanyTypography.run {
+    copy(
+        displaySmall = displaySmall.copy(fontFeatureSettings = "tnum"),
+        headlineLarge = headlineLarge.copy(fontFeatureSettings = "tnum", letterSpacing = (-0.5).sp),
+        titleMedium = titleMedium.copy(letterSpacing = (-0.12).sp),
+        labelLarge = labelLarge.copy(fontFeatureSettings = "tnum", letterSpacing = 0.04.sp),
+        labelMedium = labelMedium.copy(fontFeatureSettings = "tnum"),
+        labelSmall = labelSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Normal),
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DCompanyTheme(
     preference: AppearancePreference = AppearancePreference.System,
+    forceLightSystemBarIcons: Boolean = false,
+    refinedWorkspaceFinish: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (preference) {
@@ -319,15 +332,18 @@ fun DCompanyTheme(
         SideEffect {
             val window = (view.context as Activity).window
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
+                isAppearanceLightStatusBars = !dark && !forceLightSystemBarIcons
+                isAppearanceLightNavigationBars = !dark && !forceLightSystemBarIcons
             }
         }
     }
-    CompositionLocalProvider(LocalBrandPalette provides palette) {
+    CompositionLocalProvider(
+        LocalBrandPalette provides palette,
+        LocalWorkspaceReviewFinish provides refinedWorkspaceFinish,
+    ) {
         MaterialTheme(
             colorScheme = companyColorScheme(palette, dark),
-            typography = DCompanyTypography,
+            typography = if (refinedWorkspaceFinish) RefinedDCompanyTypography else DCompanyTypography,
             shapes = DCompanyShapes,
         ) {
             CompositionLocalProvider(LocalRippleConfiguration provides KeyboardFocusRippleConfiguration) {

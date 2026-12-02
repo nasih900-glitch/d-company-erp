@@ -26,7 +26,28 @@ class StaffHomeTillPolicyTest {
         assertEquals("Running till: not recorded", card.operatorLabel)
         assertFalse(card.operatorLabel.contains("Signed-in Staff"))
         assertTrue(card.canStartHandover)
-        assertTrue(card.detail.startsWith("Handover not yet recorded"))
+        assertTrue(card.detail.startsWith("Till handover not yet recorded"))
+    }
+
+    @Test
+    fun `fresh untracked card shows exact opener without granting new handover access`() {
+        val untracked = fresh.copy(
+            verified = TillOperatorRead("shift", "open", revision = 0, tracking = "untracked"),
+            shiftOpenerName = "Opener A",
+        )
+        val card = staffHomeTillPresentation(untracked, online = true, canHandover = false)
+        assertEquals("Shift opened by Opener A", card.operatorLabel)
+        assertEquals("Till handover not yet recorded · Signed in: Signed-in Staff", card.detail)
+        assertFalse(card.canStartHandover)
+        val offline = staffHomeTillPresentation(untracked, online = false, canHandover = true)
+        assertFalse(offline.operatorLabel.contains("Opener A"))
+        assertFalse(offline.canStartHandover)
+        val stale = staffHomeTillPresentation(untracked.copy(status = TillOperatorStatus.STALE), true, true)
+        assertFalse(stale.operatorLabel.contains("Opener A"))
+        assertFalse(stale.canStartHandover)
+        val handedOver = staffHomeTillPresentation(untracked.copy(verified = read), true, true)
+        assertEquals("Running till: Running Operator", handedOver.operatorLabel)
+        assertTrue(handedOver.canStartHandover)
     }
 
     @Test

@@ -1331,6 +1331,16 @@ class AndroidReleaseStagingTest(unittest.TestCase):
                 staging._inspect_running_release(payload)
             inspect.assert_not_called()
 
+    def test_build87_requires_exact_version_pair_before_runtime_inspection(self):
+        with patch.object(staging, "inspect_release_pair") as inspect:
+            for version, code in (("3.1.80", 85), ("3.1.81", 87), ("3.1.80", 87.0)):
+                with self.subTest(version=version, code=code):
+                    with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair"):
+                        staging._inspect_running_release(
+                            {"version_name": version, "version_code": code, "source_git_sha": "1" * 40}
+                        )
+            inspect.assert_not_called()
+
     def test_superseded_build74_is_refused_before_any_runtime_inspection(self):
         with (
             patch.object(staging, "run_path") as verifier,

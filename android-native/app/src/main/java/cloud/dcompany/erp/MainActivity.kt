@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -56,8 +59,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -74,6 +80,8 @@ import cloud.dcompany.erp.ui.TillTakeoverRecovery
 import cloud.dcompany.erp.ui.TerminalChangeUiState
 import cloud.dcompany.erp.ui.Destination
 import cloud.dcompany.erp.ui.WorkspaceScaffold
+import cloud.dcompany.erp.ui.WorkspaceLayoutDialog
+import cloud.dcompany.erp.ui.rememberWorkspaceLayout
 import cloud.dcompany.erp.ui.WorkspaceHomeMode
 import cloud.dcompany.erp.ui.MutableWorkspaceRouteAuthority
 import cloud.dcompany.erp.ui.WorkspaceRouteRejection
@@ -191,7 +199,7 @@ class MainActivity : ComponentActivity() {
                 LocalRemoteCapturePrivacyController provides
                     DCompanyApp.instance.remoteAssistance.privacy,
             ) {
-                DCompanyTheme(preference = appearance) {
+                DCompanyTheme(preference = appearance, refinedWorkspaceFinish = true) {
                     Surface(
                         // Android 15 enforces edge-to-edge for targetSdk 35 even
                         // when decor fitting is requested. Paint MaterialTheme.colorScheme.background
@@ -201,7 +209,8 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.background,
                     ) {
                         Box(
-                            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                                .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)),
                         ) {
                             AppRoot(
                                 onOpenUpdateLink = ::openSecureUpdate,
@@ -316,6 +325,22 @@ class MainActivity : ComponentActivity() {
                 InstallerLaunchResult.INSTALLER_UNAVAILABLE
             },
         )
+    }
+}
+
+@Composable
+private fun WorkspaceNavigationBars() {
+    val view = LocalView.current
+    val activity = view.context as ComponentActivity
+    DisposableEffect(activity, view) {
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        val previousBehavior = controller.systemBarsBehavior
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+        onDispose {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+            controller.systemBarsBehavior = previousBehavior
+        }
     }
 }
 
@@ -655,10 +680,13 @@ private fun AppRoot(
             backgroundState = workspaceBackgroundState,
             onContinue = session::acknowledgeFreshLoginHandoff,
         ) {
+            WorkspaceNavigationBars()
             // Authority is part of the workspace lifetime. If an owner revokes
             // a module, dispose every feature ViewModel from the old profile
             // so its polling/queued actions cannot continue behind a removed tab.
             SessionViewModelScope(s.me) {
+                val workspaceLayout = rememberWorkspaceLayout(s.me.companyId, s.me.userId)
+                var showWorkspaceLayout by remember(workspaceLayout) { mutableStateOf(false) }
                 DisposableEffect(s.me.companyId, s.me.userId) {
                     AppHealthRecorder.activateScope(
                         DCompanyApp.instance,
@@ -968,8 +996,13 @@ private fun AppRoot(
                     },
                     onRailDestinationAccepted = ::finishShellNavigation,
                     backgroundState = workspaceBackgroundState,
+                    reviewLayout = workspaceLayout,
+                    onOpenReviewLayout = { showWorkspaceLayout = true },
                     overlays = {
                         key(s.me.companyId, s.me.userId) {
+                            if (showWorkspaceLayout) {
+                                WorkspaceLayoutDialog(workspaceLayout) { showWorkspaceLayout = false }
+                            }
                             pendingRemoteGrant
                                 ?.takeIf { it.grantId == presentedRemoteGrantId }
                                 ?.let { grant ->
@@ -1278,6 +1311,7 @@ private fun AppRoot(
                                         shiftAccess = permissions.shiftAccess(),
                                         focusSessionId = gamingFocus?.sessionId,
                                         focusStationId = gamingFocus?.stationId,
+                                        reviewLayout = workspaceLayout,
                                         onDismissFocus = { operationalFocus = null },
                                         onOpenRetainedOrder = { orderId ->
                                             retainedGamingBillTarget(orderId, destinations)?.let { target ->
@@ -1312,12 +1346,19 @@ private fun AppRoot(
                             )
                             Destination.Shift -> {
                                 ShiftScreen(access = permissions.shiftAccess(),
-                                    operatorLabel = tillOperator?.operatorLabel ?: "Cashier status unavailable",
+                                    operatorLabel = tillOperator?.shiftContextLabel ?: "Cashier status unavailable",
                                     operatorDetail = tillOperator?.detail ?: "Signed in: ${s.me.name}",
                                     onAttendance = if (Destination.Staff in destinations && cloud.dcompany.erp.ui.screens.staff.time.staffTimeAccess(s.me).canRead) {
                                         { navigateTo(Destination.Staff) }
                                     } else null,
-                                    onHandover = (session::showTillTakeover).takeIf { permissions.has(ErpPermission.PosWrite) })
+                                    onHandover = (session::showTillTakeover).takeIf { permissions.has(ErpPermission.PosWrite) },
+                                    onReviewPos = if (Destination.Pos in destinations) {
+                                        { navigateTo(Destination.Pos) }
+                                    } else null,
+                                    onReviewGaming = if (Destination.Gaming in destinations) {
+                                        { navigateTo(Destination.Gaming) }
+                                    } else null,
+                                )
                             }
                             Destination.Customers -> CustomersScreen(access = permissions.customersAccess())
                             Destination.Menu -> MenuScreen(access = permissions.menuAccess())

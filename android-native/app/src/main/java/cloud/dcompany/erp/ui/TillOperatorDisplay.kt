@@ -4,6 +4,8 @@ import cloud.dcompany.erp.core.auth.CacheScopeLease
 import cloud.dcompany.erp.core.auth.EffectivePermissions
 import cloud.dcompany.erp.core.auth.ErpPermission
 import cloud.dcompany.erp.core.auth.ValidatedTerminalDisplay
+import cloud.dcompany.erp.core.db.ResolvedOpenShift
+import cloud.dcompany.erp.core.db.ShiftState
 import cloud.dcompany.erp.core.net.MeResponse
 import cloud.dcompany.erp.core.sync.RealtimeEvent
 import kotlinx.coroutines.CancellationException
@@ -38,6 +40,7 @@ internal data class TillOperatorScope(
     val terminal: ValidatedTerminalDisplay,
     val actorName: String,
     val shiftId: String? = null,
+    val shiftOpenerName: String? = null,
 )
 
 internal fun tillOperatorScope(
@@ -54,6 +57,30 @@ internal fun tillOperatorScope(
     return TillOperatorScope(lease, terminal, profile.name)
 }
 
+internal fun TillOperatorScope.withResolvedShift(shift: ResolvedOpenShift?): TillOperatorScope {
+    val exact = shift?.takeIf {
+        (it.local == null || (it.local.terminalId == terminal.terminalId && it.local.branchId == terminal.branchId)) &&
+            (it.server == null || (it.server.terminalId == terminal.terminalId && it.server.branchId == terminal.branchId))
+    }
+    val shiftId = exact?.shiftId
+    val server = exact?.server
+    val local = exact?.local
+    // Keep identity and display name from the same confirmed row. Pending
+    // local shifts and the signed-in actor are not opener evidence.
+    val opener = when {
+        server != null -> server.openedByName?.takeIf {
+            server.serverShiftId == shiftId && server.status == "open" &&
+                !server.openedByUserId.isNullOrBlank() && it.isNotBlank()
+        }
+        local != null -> local.openedByName?.takeIf {
+            local.serverShiftId == shiftId && !local.openedByUserId.isNullOrBlank() && it.isNotBlank() &&
+                (local.state == ShiftState.OPEN_SYNCED || local.state == ShiftState.CLOSE_REJECTED)
+        }
+        else -> null
+    }
+    return copy(shiftId = shiftId, shiftOpenerName = opener)
+}
+
 internal fun RealtimeEvent.requiresTillOperatorRefresh(): Boolean =
     this == RealtimeEvent.ReconnectedAfterGap || this == RealtimeEvent.Changed("shifts")
 
@@ -63,7 +90,17 @@ internal data class TillOperatorDisplay(
     val actorName: String,
     val status: TillOperatorStatus,
     val verified: TillOperatorRead? = null,
+    val shiftOpenerName: String? = null,
 ) {
+    val shiftOpenerLabel: String?
+        get() = shiftOpenerName?.takeIf {
+            it.isNotBlank() && status == TillOperatorStatus.VERIFIED &&
+                verified?.shiftStatus == "open" && verified.tracking == "untracked"
+        }?.let { "Shift opened by ${it}" }
+
+    val shiftContextLabel: String
+        get() = shiftOpenerLabel ?: operatorLabel
+
     val operatorLabel: String
         get() = when {
             status == TillOperatorStatus.NO_SHIFT -> "No open till shift"
@@ -78,7 +115,7 @@ internal data class TillOperatorDisplay(
             val freshness = when (status) {
                 TillOperatorStatus.STALE -> "Last verified · current status unavailable"
                 TillOperatorStatus.CHECKING -> if (verified != null) "Last verified · checking…" else null
-                TillOperatorStatus.VERIFIED -> if (verified?.tracking == "untracked") "Handover not yet recorded" else "Verified"
+                TillOperatorStatus.VERIFIED -> if (verified?.tracking == "untracked") "Till handover not yet recorded" else "Verified"
                 else -> null
             }
             return listOfNotNull(freshness, "Signed in: $actorName").joinToString(" · ")
@@ -138,7 +175,10 @@ internal class TillOperatorDisplayController(
                         (result.tracking == "recorded" && !result.operatorUserId.isNullOrBlank() && result.revision >= 1)) {
                         "The operator response is incomplete."
                     }
-                    _display.value = TillOperatorDisplay(expected.actorName, TillOperatorStatus.VERIFIED, result)
+                    _display.value = TillOperatorDisplay(
+                        expected.actorName, TillOperatorStatus.VERIFIED, result,
+                        shiftOpenerName = expected.shiftOpenerName.takeIf { result.tracking == "untracked" && online() },
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

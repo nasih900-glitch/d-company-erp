@@ -428,7 +428,7 @@ internal fun staffHomeTillPresentation(
     }
     val label = when (display?.status) {
         TillOperatorStatus.NO_SHIFT -> "No open shop shift"
-        TillOperatorStatus.VERIFIED -> "Running till: $operator"
+        TillOperatorStatus.VERIFIED -> display.shiftOpenerLabel?.takeIf { online } ?: "Running till: $operator"
         TillOperatorStatus.STALE -> "Last verified till: $operator"
         TillOperatorStatus.CHECKING -> if (read == null) "Checking running till…" else "Last verified till: $operator"
         else -> "Running till status unavailable"

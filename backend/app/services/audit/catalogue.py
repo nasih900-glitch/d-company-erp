@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import and_, case, func, literal, or_
 
 from app.models import AuditLog
+from app.services.audit.events import GAMING_STATION_SERVICE_ACTION, GAMING_STATION_TRANSFER_ACTION
 
 CATALOGUE_VERSION = 5
 
@@ -92,6 +93,8 @@ CATALOGUE: tuple[ActionDefinition, ...] = (
     ActionDefinition("GAM-PAU", "Gaming session paused", "operations", ("pause", "paused")),
     ActionDefinition("GAM-RES", "Gaming session resumed", "operations", ("resume", "resumed")),
     ActionDefinition("GAM-EXT", "Gaming time extended", "operations", ("extend", "extension")),
+    ActionDefinition("GAM-MOV", "Gaming session transferred", "operations", ("transfer", "station")),
+    ActionDefinition("GAM-SVC", "Equipment service recorded", "operations", ("maintenance", "service")),
     ActionDefinition("GAM-JOIN", "Player joined", "operations", ("joined", "player", "controller")),
     ActionDefinition("GAM-LEAVE", "Player left", "operations", ("left", "leave")),
     ActionDefinition("GAM-ADD", "Gaming add-on added", "operations", ("drink", "addon", "add-on")),
@@ -142,7 +145,7 @@ CATALOGUE: tuple[ActionDefinition, ...] = (
     ),
 )
 BY_CODE = {definition.code: definition for definition in CATALOGUE}
-assert len(BY_CODE) == len(CATALOGUE) == 32
+assert len(BY_CODE) == len(CATALOGUE) == 34
 
 # This is also used for old unmapped technical records. Unknown is not System.
 AREA_TYPES: dict[str, tuple[str, ...]] = {
@@ -275,6 +278,8 @@ EXPLICIT = {
     "gaming.session.pause": ("GAM-PAU", "committed", "completed"),
     "gaming.session.resume": ("GAM-RES", "committed", "completed"),
     "gaming_timer_extended": ("GAM-EXT", "committed", "completed"),
+    GAMING_STATION_TRANSFER_ACTION: ("GAM-MOV", "committed", "completed"),
+    GAMING_STATION_SERVICE_ACTION: ("GAM-SVC", "committed", "completed"),
     "gaming_participant_joined": ("GAM-JOIN", "committed", "completed"),
     "gaming_participant_left": ("GAM-LEAVE", "committed", "completed"),
     "gaming_session_addon_added": ("GAM-ADD", "committed", "completed"),

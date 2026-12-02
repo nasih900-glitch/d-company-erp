@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,9 +34,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -81,6 +84,7 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TableRestaurant
+import androidx.compose.material.icons.filled.Tune
 import cloud.dcompany.erp.ui.components.LiquidAlertDialog as AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -99,6 +103,8 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -108,6 +114,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -117,7 +124,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -139,6 +145,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import kotlin.math.abs
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -257,7 +264,7 @@ internal fun homeTimeTextWidth(fontScale: Float): Dp =
     if (fontScale > 1.15f) 76.dp else 62.dp
 
 @Composable
-private fun rememberTouchExplorationEnabled(): Boolean {
+internal fun rememberTouchExplorationEnabled(): Boolean {
     val context = LocalContext.current
     val manager = remember(context) {
         context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
@@ -281,7 +288,7 @@ internal fun TillOperatorBanner(display: TillOperatorDisplay?) {
             else MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Text(display.operatorLabel, style = MaterialTheme.typography.labelLarge,
+            Text(display.shiftContextLabel, style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface)
             Text(display.detail, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -328,6 +335,9 @@ internal fun WorkspaceScaffold(
     onRailDestinationAccepted: (Destination) -> Unit = {},
     backgroundState: WorkspaceBackgroundUiState = WorkspaceBackgroundUiState(),
     railScrubTrace: ExecutiveRailScrubTraceSink? = null,
+    reviewLayout: ReviewLayoutController? = null,
+    onOpenReviewLayout: (() -> Unit)? = null,
+    edgeToEdgeReview: Boolean = false,
     commandDialogRootObserver: ((View) -> Unit)? = null,
     commandDialogSceneObserver: ((WorkspaceGlassScene?) -> Unit)? = null,
     overlays: @Composable () -> Unit = {},
@@ -345,12 +355,25 @@ internal fun WorkspaceScaffold(
     var commandMode by rememberSaveable { mutableStateOf<String?>(null) }
     var commandQuery by rememberSaveable { mutableStateOf("") }
     var navigationRailVisible by rememberSaveable { mutableStateOf(true) }
+    val railReview = reviewLayout?.let { layout -> remember(layout) { ExecutiveRailReview(layout) } }
     val platformTouchExplorationEnabled = rememberTouchExplorationEnabled()
     val touchExplorationEnabled = LocalExecutiveRailTouchExplorationOverride.current
         ?: platformTouchExplorationEnabled
     val destinationStateHolder = rememberSaveableStateHolder()
-    val navigateAuthorized: (Destination) -> Unit = { target ->
-        if (target in destinations) onDestinationChanged(target)
+    val latestDestinations by rememberUpdatedState(destinations)
+    val latestDestinationChange by rememberUpdatedState(onDestinationChanged)
+    val navigateAuthorized: (Destination) -> Unit = remember {
+        { target -> if (target in latestDestinations) latestDestinationChange(target) }
+    }
+    val routeContent by rememberUpdatedState(content)
+    // Rotation moves the active route between the rail and dock layouts without
+    // disposing its effects or clearing in-memory input drafts.
+    val activeRoute = remember {
+        movableContentOf { destination: Destination ->
+            destinationStateHolder.SaveableStateProvider(destination.name) {
+                routeContent(destination, navigateAuthorized)
+            }
+        }
     }
     val openCommand: (String) -> Unit = { mode ->
         commandQuery = ""
@@ -385,7 +408,7 @@ internal fun WorkspaceScaffold(
             )
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    WorkspaceViewport(backgroundState, current, edgeToEdgeReview) {
         // Every module shares the same header and navigation shell. Module state
         // is retained by the saveable-state holder while route changes are instant.
         val showNavigationRail = usesExecutiveNavigationRail(maxWidth, maxHeight)
@@ -408,6 +431,8 @@ internal fun WorkspaceScaffold(
                     onOpenSupport = onOpenSupport,
                     onChangeTill = onChangeTill,
                     onSignOut = onSignOut,
+                    onOpenReviewLayout = onOpenReviewLayout,
+                    offlineDemo = edgeToEdgeReview,
                     homeFinish = current == Destination.Dashboard,
                 )
                 TillOperatorBanner(tillOperator)
@@ -427,20 +452,22 @@ internal fun WorkspaceScaffold(
                     onStop = onStopRemoteSupport,
                 )
                 Box(Modifier.fillMaxSize()) {
-                    destinationStateHolder.SaveableStateProvider(current.name) {
-                        content(current, navigateAuthorized)
-                    }
+                    activeRoute(current)
                 }
             }
         }
         if (showNavigationRail) {
             val finish = executiveHomePalette()
             val density = LocalDensity.current
-            val framePadding = 8.dp
+            val framePadding = if (edgeToEdgeReview) 2.dp else 8.dp
             val framedWidth = maxWidth - framePadding * 2
             // Only the rail animates. Measuring the header and active route
             // at every intermediate width can stall the rail's own transition.
             val railWidth = if (navigationRailVisible) ExecutiveSidebarWidth else 0.dp
+            val railOnRight = railReview?.onRight == true
+            val railStartPadding = if (railOnRight) 0.dp else railWidth
+            val railEndPadding = if (railOnRight) railWidth else 0.dp
+            val railTravel = with(density) { (framedWidth - ExecutiveSidebarWidth).coerceAtLeast(0.dp).toPx() }
             val railAnimationScope = rememberCoroutineScope()
             val railMotion = remember { ExecutiveRailMotion(navigationRailVisible, railAnimationScope) }
             fun settleRail(open: Boolean) {
@@ -468,10 +495,12 @@ internal fun WorkspaceScaffold(
                                 )
                                 val bandTop =
                                     (coordinates.size.height.toFloat() - bandHeight) / 2f
+                                val edgeEnd = if (railOnRight) coordinates.size.width.toFloat()
+                                    else railRevealEdgeWidthPx
                                 Rect(
-                                    left = 0f,
+                                    left = edgeEnd - railRevealEdgeWidthPx,
                                     top = bandTop,
-                                    right = railRevealEdgeWidthPx,
+                                    right = edgeEnd,
                                     bottom = bandTop + bandHeight,
                                 )
                             }
@@ -484,6 +513,7 @@ internal fun WorkspaceScaffold(
                         direction = railVisibilityDirection,
                         commitDistancePx = railVisibilityCommitDistancePx,
                         edgeStartWidthPx = if (navigationRailVisible) railHideStartWidthPx else railRevealEdgeWidthPx,
+                        fromRightEdge = railOnRight,
                         onStart = railMotion::startDrag,
                         onDrag = { deltaX -> railMotion.dragBy(deltaX / railWidthPx) },
                         onEnd = { committed ->
@@ -498,7 +528,7 @@ internal fun WorkspaceScaffold(
                 Box(
                     Modifier.fillMaxSize().padding(framePadding)
                         .clip(Radius.shapeLg)
-                        .background(MaterialTheme.colorScheme.background)
+                        .then(if (edgeToEdgeReview) Modifier else Modifier.background(MaterialTheme.colorScheme.background))
                         .border(1.dp, finish.outline, Radius.shapeLg)
                         .testTag("executive-home-frame"),
                 ) {
@@ -506,6 +536,7 @@ internal fun WorkspaceScaffold(
                         backgroundState = backgroundState,
                         destination = current,
                         modifier = Modifier.fillMaxSize(),
+                        inheritScene = edgeToEdgeReview,
                     ) {
                       Scaffold(
                         modifier = Modifier.fillMaxSize(),
@@ -513,7 +544,7 @@ internal fun WorkspaceScaffold(
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
                         topBar = {
                             Column(
-                                Modifier.fillMaxWidth().padding(start = railWidth)
+                                Modifier.fillMaxWidth().padding(start = railStartPadding, end = railEndPadding)
                                     .testTag("workspace-wide-top-stack"),
                             ) {
                                 WorkspaceHeader(
@@ -532,9 +563,11 @@ internal fun WorkspaceScaffold(
                                     onOpenSupport = onOpenSupport,
                                     onChangeTill = onChangeTill,
                                     onSignOut = onSignOut,
+                                    onOpenReviewLayout = onOpenReviewLayout,
+                                    offlineDemo = edgeToEdgeReview,
                                     homeFinish = true,
                                     leadingContent = if (!navigationRailVisible) {
-                                        { WorkspaceRailRevealButton { settleRail(true) } }
+                                        { WorkspaceRailRevealButton(railOnRight) { settleRail(true) } }
                                     } else {
                                         null
                                     },
@@ -570,26 +603,23 @@ internal fun WorkspaceScaffold(
                                 .testTag("workspace-wide-body"),
                         ) {
                             CompositionLocalProvider(LocalExecutiveHomeShellLayout provides shellLayout) {
-                                destinationStateHolder.SaveableStateProvider(current.name) {
-                                    Box(
-                                        Modifier.fillMaxSize()
-                                            .then(
-                                                Modifier.padding(
-                                                    start = railWidth,
-                                                    top = if (current == Destination.Dashboard) 0.dp else topBarHeight,
-                                                ),
-                                            )
-                                            .testTag("workspace-route-content"),
-                                    ) {
-                                        content(current, navigateAuthorized)
-                                    }
+                                Box(
+                                    Modifier.fillMaxSize()
+                                        .padding(
+                                            start = railStartPadding,
+                                            end = railEndPadding,
+                                            top = if (current == Destination.Dashboard) 0.dp else topBarHeight,
+                                        )
+                                        .testTag("workspace-route-content"),
+                                ) {
+                                    activeRoute(current)
                                 }
                             }
                         }
                       }
                       if (!navigationRailVisible && !touchExplorationEnabled) {
                           Box(
-                              Modifier.align(Alignment.CenterStart)
+                              Modifier.align(if (railOnRight) Alignment.CenterEnd else Alignment.CenterStart)
                                   .width(12.dp).height(32.dp)
                                   .workspaceGlass(
                                       LocalWorkspaceGlassScene.current,
@@ -597,7 +627,10 @@ internal fun WorkspaceScaffold(
                                       MaterialTheme.colorScheme.background.luminance() > 0.5f,
                                       Radius.shapeMd,
                                   )
-                                  .semantics { contentDescription = "Swipe right to show sidebar" }
+                                  .semantics {
+                                      contentDescription = if (railOnRight) "Swipe left to show sidebar"
+                                          else "Swipe right to show sidebar"
+                                  }
                                   .testTag("workspace-rail-reveal-hint"),
                           ) {
                               Box(
@@ -617,15 +650,21 @@ internal fun WorkspaceScaffold(
                                   current = current,
                                   onSelect = navigateAuthorized,
                                   onOpenMore = { openCommand("more-wide") },
-                                  modifier = Modifier.align(Alignment.CenterStart)
+                                  modifier = Modifier.align(if (railOnRight) Alignment.CenterEnd else Alignment.CenterStart)
                                       .width(ExecutiveSidebarWidth).fillMaxHeight()
-                                      .graphicsLayer { translationX = (railMotion.position - 1f) * size.width },
+                                      .graphicsLayer {
+                                          val visibilityOffset = (railMotion.position - 1f) * size.width
+                                          translationX = (if (railOnRight) -visibilityOffset else visibilityOffset) +
+                                              (railReview?.dragTranslation ?: 0f)
+                                      },
                                   homeFinish = true,
                                   showMore = true,
                                   railRouteAuthority = railRouteAuthority,
                                   onRailDestinationBeforeCommit = onRailDestinationBeforeCommit,
                                   onRailDestinationAccepted = onRailDestinationAccepted,
                                   railScrubTrace = railScrubTrace,
+                                  railReview = railReview,
+                                  railTravel = railTravel,
                                   // The stationary shell owns visibility. Scrub needs settled target bounds.
                                   controlsEnabled = settled,
                                   touchExplorationEnabled = touchExplorationEnabled,
@@ -644,6 +683,7 @@ internal fun WorkspaceScaffold(
                     backgroundState = backgroundState,
                     destination = current,
                     modifier = Modifier.fillMaxSize(),
+                    inheritScene = edgeToEdgeReview,
                 ) {
                     Column(Modifier.fillMaxSize()) {
                         contentPane(Modifier.weight(1f).fillMaxWidth())
@@ -663,13 +703,39 @@ internal fun WorkspaceScaffold(
 }
 
 @Composable
+private fun WorkspaceViewport(
+    backgroundState: WorkspaceBackgroundUiState,
+    destination: Destination,
+    edgeToEdgeReview: Boolean,
+    content: @Composable BoxWithConstraintsScope.() -> Unit,
+) {
+    if (edgeToEdgeReview) {
+        // Only the artwork fills the window. Route geometry and touch targets use the safe area.
+        WorkspaceSceneHost(backgroundState, destination, Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                content = content,
+            )
+        }
+    } else {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            content = content,
+        )
+    }
+}
+
+@Composable
 private fun WorkspaceSceneHost(
     backgroundState: WorkspaceBackgroundUiState,
     destination: Destination,
     modifier: Modifier,
+    inheritScene: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    if (backgroundState.initializing) {
+    if (inheritScene) {
+        Box(modifier) { content() }
+    } else if (backgroundState.initializing) {
         Box(
             modifier.background(MaterialTheme.colorScheme.background)
                 .testTag("workspace-background-initializing"),
@@ -698,6 +764,8 @@ private fun ExecutiveNavigationRail(
     onRailDestinationBeforeCommit: (Destination) -> Unit = {},
     onRailDestinationAccepted: (Destination) -> Unit = {},
     railScrubTrace: ExecutiveRailScrubTraceSink? = null,
+    railReview: ExecutiveRailReview? = null,
+    railTravel: Float = 0f,
     controlsEnabled: Boolean = true,
     touchExplorationEnabled: Boolean = false,
     onHide: () -> Unit = {},
@@ -707,11 +775,24 @@ private fun ExecutiveNavigationRail(
     val settingsAvailable = Destination.Settings in destinations
     val additional = destinations.filterNot { it in primary || it == Destination.Settings }
     val moreSelected = current in additional
-    val directTargets = remember(primary, settingsAvailable) {
+    val availableTargets = remember(primary, settingsAvailable) {
         primary + if (settingsAvailable) listOf(Destination.Settings) else emptyList()
     }
-    val targets = remember { mutableMapOf<Destination, LayoutCoordinates>() }
-    val viewport = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val directTargets = railReview?.itemOrder?.let { order ->
+        val ordered = order.mapNotNull { name -> availableTargets.find { it.name == name } }.distinct()
+        ordered + availableTargets.filterNot(ordered::contains)
+    } ?: availableTargets
+    val canEditRail = controlsEnabled && !touchExplorationEnabled && railReview?.locked == false
+    val dockGesture = if (railReview != null && canEditRail) {
+        Modifier.reviewRailLongDrag(
+            gestureKey = railTravel,
+            onStart = railReview::cancelRailDrag,
+            onDrag = { railReview.moveRail(it.x, railTravel) },
+            onDrop = { railReview.dockRail(railTravel) },
+            onCancel = railReview::cancelRailDrag,
+        )
+    } else Modifier
+    val railGeometry = remember { ExecutiveRailTargetGeometry() }
     val railScrollState = rememberScrollState()
     val density = LocalDensity.current
     val scrubPolicy = remember(density) {
@@ -755,6 +836,7 @@ private fun ExecutiveNavigationRail(
         ) {
             Row(
                 Modifier.fillMaxWidth().height(if (homeFinish) 56.dp else 64.dp)
+                    .then(dockGesture)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -791,10 +873,10 @@ private fun ExecutiveNavigationRail(
             )
             Column(
                 Modifier.weight(1f).fillMaxWidth()
-                    .onGloballyPositioned { viewport[0] = it }
+                    .onGloballyPositioned(railGeometry::setViewportCoordinates)
                     .testTag("workspace-navigation-rail-scrub-viewport")
                     .then(
-                        if (railRouteAuthority == null) {
+                        if (railRouteAuthority == null || canEditRail) {
                             Modifier
                         } else {
                             Modifier.executiveRailLiveScrub(
@@ -802,19 +884,9 @@ private fun ExecutiveNavigationRail(
                                 modelKey = directTargets,
                                 policy = scrubPolicy,
                                 scrollState = railScrollState,
-                                viewportBoundsInRoot = { viewport[0]?.takeIf { it.isAttached }?.boundsInRoot() },
-                                targetBoundsInRoot = {
-                                    directTargets.mapNotNull { destination ->
-                                        targets[destination]?.takeIf { it.isAttached }?.boundsInRoot()?.let { bounds ->
-                                            ExecutiveRailTargetBounds(
-                                                destination = destination,
-                                                left = bounds.left,
-                                                top = bounds.top,
-                                                right = bounds.right,
-                                                bottom = bounds.bottom,
-                                            )
-                                        }
-                                    }
+                                viewportBoundsInRoot = railGeometry::viewportBoundsInRoot,
+                                targetBoundsInRoot = { viewport ->
+                                    railGeometry.scrubTargets(directTargets, viewport, railScrollState.value)
                                 },
                                 routeAuthority = railRouteAuthority,
                                 onRouteBeforeCommit = {
@@ -839,37 +911,59 @@ private fun ExecutiveNavigationRail(
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (homeFinish) 0.dp else 4.dp),
             ) {
-                primary.forEach { destination ->
-                    ExecutiveRailItem(
-                        icon = if (homeFinish && destination == Destination.Dashboard) {
-                            Icons.Filled.Home
-                        } else {
-                            destination.icon
-                        },
-                        label = executiveRailVisibleLabel(destination),
-                        description = destination.description,
-                        selected = destination == current,
-                        enabled = controlsEnabled,
-                        testTag = "workspace-rail-${destination.name}",
-                        onClick = { onSelect(destination) },
-                        homeFinish = homeFinish,
-                        onPositioned = { targets[destination] = it },
-                        previewed = destination == scrubCandidate,
-                    )
-                }
-                if (settingsAvailable) {
-                    ExecutiveRailItem(
-                        icon = Destination.Settings.icon,
-                        label = Destination.Settings.label,
-                        description = Destination.Settings.description,
-                        selected = current == Destination.Settings,
-                        enabled = controlsEnabled,
-                        testTag = "workspace-rail-Settings",
-                        onClick = { onSelect(Destination.Settings) },
-                        homeFinish = homeFinish,
-                        onPositioned = { targets[Destination.Settings] = it },
-                        previewed = scrubCandidate == Destination.Settings,
-                    )
+                directTargets.forEach { destination ->
+                    key(destination) {
+                        val itemGesture = if (railReview != null && canEditRail) {
+                            var dragging by remember { mutableStateOf(false) }
+                            var dragY by remember { mutableFloatStateOf(0f) }
+                            var originCenterY by remember { mutableFloatStateOf(0f) }
+                            Modifier
+                                .zIndex(if (dragging) 1f else 0f)
+                                .graphicsLayer { translationY = dragY }
+                                .reviewRailLongDrag(
+                                    gestureKey = destination,
+                                    onStart = {
+                                        dragging = true
+                                        dragY = 0f
+                                        originCenterY = railGeometry.targetBoundsInRoot(destination)?.center?.y ?: 0f
+                                    },
+                                    onDrag = { dragY += it.y },
+                                    onDrop = {
+                                        if (dragY != 0f) {
+                                            val dropY = originCenterY + dragY
+                                            directTargets.minByOrNull { target ->
+                                                val centerY = if (target == destination) originCenterY
+                                                else railGeometry.targetBoundsInRoot(target)?.center?.y
+                                                if (centerY == null) Float.POSITIVE_INFINITY else abs(dropY - centerY)
+                                            }?.let { railReview.moveItem(directTargets, destination, it) }
+                                        }
+                                        dragY = 0f
+                                        dragging = false
+                                    },
+                                    onCancel = {
+                                        dragY = 0f
+                                        dragging = false
+                                    },
+                                )
+                        } else Modifier
+                        ExecutiveRailItem(
+                            icon = if (homeFinish && destination == Destination.Dashboard) {
+                                Icons.Filled.Home
+                            } else {
+                                destination.icon
+                            },
+                            label = executiveRailVisibleLabel(destination),
+                            description = destination.description,
+                            selected = destination == current,
+                            enabled = controlsEnabled,
+                            testTag = "workspace-rail-${destination.name}",
+                            onClick = { onSelect(destination) },
+                            homeFinish = homeFinish,
+                            onPositioned = { railGeometry.setTargetCoordinates(destination, it) },
+                            previewed = destination == scrubCandidate,
+                            modifier = itemGesture,
+                        )
+                    }
                 }
                 if (showMore && additional.isNotEmpty()) {
                     ExecutiveRailItem(
@@ -886,6 +980,7 @@ private fun ExecutiveNavigationRail(
                 Spacer(Modifier.height(8.dp))
             }
             Box(Modifier.fillMaxWidth().height(48.dp)) {
+                if (railReview != null) Box(Modifier.matchParentSize().then(dockGesture))
                 IconButton(
                     onClick = onHide,
                     enabled = controlsEnabled,
@@ -893,7 +988,8 @@ private fun ExecutiveNavigationRail(
                         .testTag("workspace-rail-hide"),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.KeyboardArrowLeft,
+                        imageVector = if (railReview?.onRight == true) Icons.Filled.KeyboardArrowRight
+                        else Icons.Filled.KeyboardArrowLeft,
                         contentDescription = "Hide navigation sidebar",
                         tint = if (homeFinish) finish.textMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -915,12 +1011,13 @@ private fun ExecutiveRailItem(
     homeFinish: Boolean = false,
     onPositioned: ((LayoutCoordinates) -> Unit)? = null,
     previewed: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val finish = executiveHomePalette()
     val day = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val selectedGlass = workspaceGlassRoleStyle(WorkspaceGlassRole.SELECTED_OUTLINE, day)
     Box(
-        Modifier.fillMaxWidth().height(if (homeFinish) 48.dp else 52.dp)
+        modifier.fillMaxWidth().height(if (homeFinish) 48.dp else 52.dp)
             .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
             .testTag(testTag)
             .onGloballyPositioned { coordinates -> onPositioned?.invoke(coordinates) }
@@ -1375,6 +1472,8 @@ private fun WorkspaceHeader(
     onOpenSupport: () -> Unit,
     onChangeTill: () -> Unit,
     onSignOut: () -> Unit,
+    onOpenReviewLayout: (() -> Unit)? = null,
+    offlineDemo: Boolean = false,
     homeFinish: Boolean = false,
     leadingContent: (@Composable () -> Unit)? = null,
 ) {
@@ -1502,6 +1601,7 @@ private fun WorkspaceHeader(
                 onOpenSupport = onOpenSupport,
                 homeFinish = homeFinish,
                 compactGlass = compactGlass,
+                offlineDemo = offlineDemo,
             )
             if (outboxVisible) {
                 OutboxWorkStatusPill(
@@ -1550,6 +1650,7 @@ private fun WorkspaceHeader(
                 onAppearancePreferenceChanged = onAppearancePreferenceChanged,
                 onChangeTill = onChangeTill,
                 onSignOut = onSignOut,
+                onOpenReviewLayout = onOpenReviewLayout,
                 homeFinish = homeFinish,
             )
             if (wideUtility) {
@@ -1561,7 +1662,7 @@ private fun WorkspaceHeader(
 }
 
 @Composable
-private fun WorkspaceRailRevealButton(onClick: () -> Unit) {
+private fun WorkspaceRailRevealButton(railOnRight: Boolean, onClick: () -> Unit) {
     val finish = executiveHomePalette()
     IconButton(
         onClick = onClick,
@@ -1576,7 +1677,7 @@ private fun WorkspaceRailRevealButton(onClick: () -> Unit) {
             .testTag("workspace-rail-show"),
     ) {
         Icon(
-            imageVector = Icons.Filled.KeyboardArrowRight,
+            imageVector = if (railOnRight) Icons.Filled.KeyboardArrowLeft else Icons.Filled.KeyboardArrowRight,
             contentDescription = "Show navigation sidebar",
             tint = finish.gold,
         )
@@ -1592,6 +1693,7 @@ private fun WorkspaceAccountControl(
     onAppearancePreferenceChanged: (AppearancePreference) -> Unit,
     onChangeTill: () -> Unit,
     onSignOut: () -> Unit,
+    onOpenReviewLayout: (() -> Unit)? = null,
     homeFinish: Boolean = false,
 ) {
     val finish = executiveHomePalette()
@@ -1656,6 +1758,17 @@ private fun WorkspaceAccountControl(
                     onAppearancePreferenceChanged(appearancePreference.next())
                 },
             )
+            if (onOpenReviewLayout != null) {
+                DropdownMenuItem(
+                    text = { Text("My layout") },
+                    leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null) },
+                    onClick = {
+                        accountMenuOpen = false
+                        onOpenReviewLayout()
+                    },
+                    modifier = Modifier.testTag("workspace-account-my-layout"),
+                )
+            }
             if (canChangeTill) {
                 DropdownMenuItem(
                     text = { Text("Change till") },
@@ -1999,6 +2112,7 @@ private fun ConnectivityStatus(
     onOpenSupport: () -> Unit,
     homeFinish: Boolean = false,
     compactGlass: Boolean = false,
+    offlineDemo: Boolean = false,
 ) {
     val finish = executiveHomePalette()
     var detailsOpen by remember { mutableStateOf(false) }
@@ -2024,6 +2138,7 @@ private fun ConnectivityStatus(
         color.copy(alpha = 0.42f)
     }
     val visibleLabel = when {
+        offlineDemo -> "Demo"
         problem == SyncAvailabilityProblem.NO_NETWORK -> "Offline"
         problem == SyncAvailabilityProblem.SERVER_UNREACHABLE -> "Server"
         else -> label
@@ -2063,8 +2178,9 @@ private fun ConnectivityStatus(
             .semantics {
                 role = Role.Button
                 liveRegion = LiveRegionMode.Polite
-                stateDescription = label
-                contentDescription = "Connection status: $label. Open connection details"
+                stateDescription = if (offlineDemo) "Offline demo" else label
+                contentDescription = if (offlineDemo) "Offline demo. No business connection. Open details"
+                    else "Connection status: $label. Open connection details"
             },
     ) {
         Row(
@@ -2094,9 +2210,12 @@ private fun ConnectivityStatus(
 
     if (detailsOpen) {
         val copy = syncAvailabilityCopy(problem)
-        val title = syncAvailabilityDialogTitle(problem)
-        val detail = copy?.detail
-            ?: "This tablet is connected to D Company ERP. Saved work can synchronise normally."
+        val title = if (offlineDemo) "Offline demo" else syncAvailabilityDialogTitle(problem)
+        val detail = if (offlineDemo) {
+            "This preview uses sample data and has no connection to the live ERP."
+        } else {
+            copy?.detail ?: "This tablet is connected to D Company ERP. Saved work can synchronise normally."
+        }
         AlertDialog(
             onDismissRequest = { detailsOpen = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2117,7 +2236,7 @@ private fun ConnectivityStatus(
                 )
             },
             confirmButton = {
-                if (problem != SyncAvailabilityProblem.NONE) {
+                if (!offlineDemo && problem != SyncAvailabilityProblem.NONE) {
                     TextButton(
                         onClick = {
                             detailsOpen = false

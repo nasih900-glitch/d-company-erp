@@ -17,7 +17,8 @@ from sqlalchemy import select, text
 
 from app.api.v1.gaming import router as gaming_router
 from app.core.errors import ForbiddenError
-from app.core.security import hash_password
+from app.core.security import hash_password, issue_access_token
+from app.core.timezone import business_zone
 from app.models import (
     AuditLog,
     Branch,
@@ -38,6 +39,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.services.audit.events import GAMING_STATION_SERVICE_ACTION, GAMING_STATION_TRANSFER_ACTION
 from app.services.audit.recorder import (
     clear_actor,
     clear_request_context,
@@ -1482,6 +1484,219 @@ async def _seed_transfer_world(session, seed_owner, *, package: bool = True):
     session.add(gaming_session)
     await session.commit()
     return source, target, shift, package_row, gaming_session
+
+
+@pytest.mark.asyncio
+async def test_station_service_scopes_capture_and_keeps_exact_play(
+    client, session, seed_owner, monkeypatch,
+) -> None:
+    from app.core.permissions import ROLE_PERMISSIONS
+
+    install_audit_listeners()
+    station, _, shift, _, crossing = await _seed_transfer_world(session, seed_owner, package=False)
+    branch = seed_owner["branch"]
+    owner = seed_owner["owner"]
+    terminal = seed_owner["terminal"]
+    other_branch = Branch(
+        id=uuid4(), company_id=station.company_id, name="Other service branch",
+        invoice_series_code="SV",
+    )
+    session.add(other_branch)
+    await session.flush()
+    foreign_station = _station(seed_owner, branch_id=other_branch.id)
+    session.add(foreign_station)
+    await session.commit()
+
+    token = await _login(client, seed_owner)
+    key = f"station-service:{uuid4()}"
+    headers = _headers(seed_owner, token, key)
+    capture_path = f"/api/v1/gaming/stations/{station.id}/service"
+    report_path = f"/api/v1/reports/station-hours/{station.id}/service"
+    capture = {
+        "expected_branch_id": str(branch.id),
+        "expected_actor_user_id": str(owner.id),
+        "expected_terminal_id": str(terminal.id),
+    }
+    before = await client.get(report_path, headers=headers)
+    assert before.status_code == 200, before.text
+    assert before.json()["serviced_at"] is None and before.json()["can_record"] is True
+    wrong_scope = await client.post(
+        capture_path, headers=headers, json={**capture, "expected_actor_user_id": str(uuid4())},
+    )
+    assert wrong_scope.status_code == 409
+    foreign = await client.post(
+        f"/api/v1/gaming/stations/{foreign_station.id}/service", headers=headers, json=capture,
+    )
+    assert foreign.status_code == 404, foreign.text
+    foreign = await client.get(
+        f"/api/v1/reports/station-hours/{foreign_station.id}/service", headers=headers,
+    )
+    assert foreign.status_code == 404, foreign.text
+
+    monkeypatch.setitem(ROLE_PERMISSIONS, "service_report_staff", {"analytics.read", "gaming.write"})
+    staff_token = issue_access_token(
+        user_id=owner.id, company_id=station.company_id, branch_id=branch.id,
+        roles=["service_report_staff"], auth_version=owner.auth_version,
+    )
+    staff_headers = _headers(seed_owner, staff_token, f"station-service:{uuid4()}")
+    staff_report = await client.get(report_path, headers=staff_headers)
+    assert staff_report.status_code == 200, staff_report.text
+    assert staff_report.json()["can_record"] is False
+    denied = await client.post(capture_path, headers=staff_headers, json=capture)
+    assert denied.status_code == 403, denied.text
+
+    service_clock = datetime.now(UTC) - timedelta(minutes=5)
+
+    class ServiceClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return service_clock.astimezone(tz)
+
+    monkeypatch.setattr(gaming_router, "datetime", ServiceClock)
+    recorded = await client.post(capture_path, headers=headers, json=capture)
+    assert recorded.status_code == 200, recorded.text
+    assert datetime.fromisoformat(recorded.json()["serviced_at"]) == service_clock
+    replay = await client.post(capture_path, headers=headers, json=capture)
+    assert replay.json() == recorded.json()
+    await session.delete(await session.get(IdempotencyKey, key))
+    await session.commit()
+    retained_replay = await client.post(capture_path, headers=headers, json=capture)
+    assert retained_replay.json() == recorded.json()
+    stale = await client.post(
+        capture_path, headers=_headers(seed_owner, token, f"station-service:{uuid4()}"), json=capture,
+    )
+    assert stale.status_code == 409, stale.text
+    events = (await session.scalars(select(AuditLog).where(
+        AuditLog.company_id == station.company_id, AuditLog.entity_id == str(station.id),
+        AuditLog.action == GAMING_STATION_SERVICE_ACTION,
+    ))).all()
+    assert [(row.actor_user_id, row.action_code) for row in events] == [(owner.id, "GAM-SVC")]
+    await session.refresh(station)
+    assert station.is_active is True and station.rate_per_hour_minor == 12_000
+
+    crossing.status = "ended"
+    crossing.end_at = service_clock + timedelta(seconds=10)
+    crossing.stopped_by = owner.id
+    known = _running_session(
+        seed_owner, station=station, shift=shift, start_at=service_clock + timedelta(seconds=20),
+        status="ended",
+    )
+    known.end_at = known.start_at + timedelta(seconds=13)
+    known.paused_duration_ms = 3_000
+    incomplete = _running_session(
+        seed_owner, station=station, shift=shift, start_at=service_clock + timedelta(seconds=40),
+        status="ended",
+    )
+    incomplete.end_at = incomplete.start_at + timedelta(seconds=1)
+    incomplete.paused_duration_ms = 2_000
+    session.add_all([known, incomplete])
+    await session.commit()
+    after = await client.get(report_path, headers=headers)
+    assert after.status_code == 200, after.text
+    assert after.json() == {
+        "branch_id": str(branch.id),
+        "station_id": str(station.id),
+        "can_record": True,
+        "serviced_at": recorded.json()["serviced_at"],
+        "verified_play_ms": 10_000,
+        "boundary_sessions": 1,
+        "unverified_branch_sessions": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_station_hours_splits_round_trip_at_frozen_play_clocks(
+    client, session, seed_owner,
+) -> None:
+    install_audit_listeners()
+    source, target, _, _, game = await _seed_transfer_world(session, seed_owner, package=False)
+    token = await _login(client, seed_owner)
+    path = f"/api/v1/gaming/sessions/{game.id}/transfer"
+    start = game.start_at
+    game.status = "paused"
+    game.paused_at = start + timedelta(seconds=30)
+    game.pause_version = 1
+    await session.commit()
+
+    payload = {"expected_source_station_id": str(source.id), "target_station_id": str(target.id)}
+    headers = _headers(seed_owner, token, f"hours-transfer:{uuid4()}")
+    moved = await client.post(path, json=payload, headers=headers)
+    assert moved.status_code == 200, moved.text
+    replayed = await client.post(path, json=payload, headers=headers)
+    assert replayed.json() == moved.json()
+
+    await session.refresh(game)
+    game.paused_at = start + timedelta(seconds=60)
+    game.paused_duration_ms = 15_000
+    game.pause_version = 3
+    await session.commit()
+    returned = await client.post(
+        path,
+        json={"expected_source_station_id": str(target.id), "target_station_id": str(source.id)},
+        headers=_headers(seed_owner, token, f"hours-transfer:{uuid4()}"),
+    )
+    assert returned.status_code == 200, returned.text
+    no_move = await client.post(
+        path,
+        json={"expected_source_station_id": str(source.id), "target_station_id": str(source.id)},
+        headers=_headers(seed_owner, token, f"hours-no-move:{uuid4()}"),
+    )
+    assert no_move.status_code == 200, no_move.text
+
+    moves = (await session.execute(
+        select(AuditLog).where(
+            AuditLog.company_id == game.company_id,
+            AuditLog.entity_id == str(game.id),
+            AuditLog.action == GAMING_STATION_TRANSFER_ACTION,
+        ).order_by(AuditLog.id)
+    )).scalars().all()
+    assert [move.after["play_elapsed_ms"] for move in moves] == [30_000, 45_000]
+    assert [move.action_code for move in moves] == ["GAM-MOV", "GAM-MOV"]
+
+    await session.refresh(game)
+    game.status = "ended"
+    game.paused_at = None
+    game.paused_duration_ms = 25_000
+    game.pause_version = 4
+    game.end_at = start + timedelta(seconds=75)
+    game.stopped_by = seed_owner["owner"].id
+    await session.commit()
+
+    completed = game.end_at.astimezone(business_zone(seed_owner["company"].timezone)).date()
+    report = await client.get(
+        "/api/v1/reports/station-hours",
+        params={"from_date": completed.isoformat(), "to_date": completed.isoformat()},
+        headers=headers,
+    )
+    assert report.status_code == 200, report.text
+    hours = report.json()
+    assert hours["verified_sessions_count"] == 1
+    assert hours["unallocated_sessions_count"] == 0
+    assert hours["verified_play_ms"] == 50_000
+    assert {
+        row["station_id"]: (row["verified_play_ms"], row["verified_sessions_count"])
+        for row in hours["stations"]
+    } == {str(source.id): (35_000, 1), str(target.id): (15_000, 1)}
+
+    for station, play_ms in ((source, 35_000), (target, 15_000)):
+        history = await client.get(
+            f"/api/v1/reports/station-hours/{station.id}/sessions",
+            params={"from_date": completed.isoformat(), "to_date": completed.isoformat()},
+            headers=headers,
+        )
+        assert history.status_code == 200, history.text
+        data = history.json()
+        assert data["station_id"] == str(station.id)
+        assert data["branch_id"] == str(seed_owner["branch"].id)
+        assert data["has_more"] is False
+        assert len(data["sessions"]) == 1
+        row = data["sessions"][0]
+        assert row == {
+            "session_id": str(game.id),
+            "completed_at": row["completed_at"],
+            "verified_play_ms": play_ms,
+        }
+        assert datetime.fromisoformat(row["completed_at"]) == game.end_at
 
 
 @pytest.mark.asyncio

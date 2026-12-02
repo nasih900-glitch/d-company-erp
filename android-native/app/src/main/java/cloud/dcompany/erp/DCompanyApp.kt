@@ -461,6 +461,7 @@ class DCompanyApp : Application() {
             realtime = realtime,
             online = connectivity.online,
             installationIdentity = updateTelemetry.installation,
+            hasConfirmedInstallation = updateTelemetry::hasConfirmedInstallation,
             collectDiagnostics = ::collectRemoteDiagnostics,
         )
         startDiagnosticSyncObservation()

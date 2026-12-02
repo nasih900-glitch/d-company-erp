@@ -3,6 +3,7 @@ package cloud.dcompany.erp.review
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,13 +22,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import cloud.dcompany.erp.core.sync.OutboxWorkStatus
 import cloud.dcompany.erp.ui.Destination
@@ -61,20 +67,27 @@ import cloud.dcompany.erp.ui.screens.home.HomeHourPoint
 import cloud.dcompany.erp.ui.screens.home.HomeUiState
 import java.time.Instant
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 private const val ReviewSceneExtra = "dcompany.review.scene"
+private const val ReviewRefinedFinishExtra = "dcompany.review.refined_finish"
 
 private enum class ReviewScene {
     Foundation,
+    Gaming,
     Splash,
     Login;
+
+    val hasWorkspace: Boolean get() = this == Foundation || this == Gaming
 
     companion object {
         fun from(raw: String?): ReviewScene = when (raw?.lowercase()) {
             "splash" -> Splash
             "login" -> Login
+            "gaming" -> Gaming
             "home", "foundation" -> Foundation
-            else -> Foundation
+            else -> Gaming
         }
     }
 }
@@ -82,14 +95,38 @@ private enum class ReviewScene {
 class ExecutiveReviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         val scene = ReviewScene.from(intent.getStringExtra(ReviewSceneExtra))
-        setContent { ExecutiveReview(scene) }
+        val gesturesEnabled = intent.getBooleanExtra("dcompany.review.gaming.gestures", true)
+        val refinedFinish = intent.getBooleanExtra(ReviewRefinedFinishExtra, true)
+        if (refinedFinish && scene.hasWorkspace) {
+            enableEdgeToEdge()
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.navigationBars())
+            }
+        } else {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+        }
+        val layoutStore = ExecutiveReviewLayoutStore(getSharedPreferences("review_tablet_layouts", MODE_PRIVATE))
+        setContent { ExecutiveReview(scene, gesturesEnabled, layoutStore, refinedFinish) }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ExecutiveReview(scene: ReviewScene) {
+private fun ExecutiveReview(
+    scene: ReviewScene,
+    gesturesEnabled: Boolean,
+    layoutStore: ExecutiveReviewLayoutStore,
+    refinedFinish: Boolean,
+) {
+    val edgeToEdgeReview = refinedFinish && scene.hasWorkspace
+    var layoutLogin by remember(layoutStore) { mutableStateOf(layoutStore.lastLogin()) }
+    val layouts = remember(layoutStore) {
+        ReviewLayoutLogin.entries.associateWith(layoutStore::controller)
+    }
+    val reviewLayout = layouts.getValue(layoutLogin).takeIf { gesturesEnabled }
+    var layoutMenuOpen by remember { mutableStateOf(false) }
     val destinations = listOf(
         Destination.Dashboard,
         Destination.Gaming,
@@ -101,7 +138,9 @@ private fun ExecutiveReview(scene: ReviewScene) {
         Destination.Settings,
         Destination.Help,
     )
-    val destinationState = rememberSaveable { mutableStateOf(Destination.Dashboard) }
+    val destinationState = rememberSaveable(scene, layoutLogin) {
+        mutableStateOf(if (scene == ReviewScene.Gaming) Destination.Gaming else Destination.Dashboard)
+    }
     var destination by destinationState
     var appearance by rememberSaveable { mutableStateOf(AppearancePreference.Night) }
     val routeAuthority = remember(destinationState, destinations) {
@@ -114,41 +153,71 @@ private fun ExecutiveReview(scene: ReviewScene) {
     val backgroundController: WorkspaceBackgroundController = viewModel()
     val backgroundState by backgroundController.state.collectAsStateWithLifecycle()
 
-    DCompanyTheme(appearance) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    ExecutiveReviewTheme(appearance, refinedFinish, edgeToEdgeReview) {
+        Surface(
+            Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(
+                Modifier.fillMaxSize().then(
+                    if (edgeToEdgeReview) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                ),
+            ) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (scene) {
-                        ReviewScene.Foundation -> WorkspaceScaffold(
-                            destinations = destinations,
-                            currentDestination = destination,
-                            employeeName = "Review only",
-                            locationLabel = "OFFLINE · UNKNOWN OPERATIONAL STATE",
-                            connectivityProblem = SyncAvailabilityProblem.NO_NETWORK,
-                            outboxWorkStatus = OutboxWorkStatus(),
-                            syncing = false,
-                            canChangeTill = false,
-                            appearancePreference = appearance,
-                            onAppearancePreferenceChanged = { appearance = it },
-                            onOpenSupport = {},
-                            onChangeTill = {},
-                            onSignOut = {},
-                            onDestinationChanged = { routeAuthority.replace(it) },
-                            railRouteAuthority = routeAuthority,
-                            backgroundState = backgroundState,
-                        ) { route, navigateTo ->
-                            FoundationSpecimen(
-                                destination = route,
+                        ReviewScene.Foundation, ReviewScene.Gaming -> key(layoutLogin) {
+                            WorkspaceScaffold(
                                 destinations = destinations,
-                                navigateTo = navigateTo,
+                                currentDestination = destination,
+                                employeeName = if (gesturesEnabled) layoutLogin.label else "Review only",
+                                locationLabel = "OFFLINE · UNKNOWN OPERATIONAL STATE",
+                                connectivityProblem = SyncAvailabilityProblem.NO_NETWORK,
+                                outboxWorkStatus = OutboxWorkStatus(),
+                                syncing = false,
+                                canChangeTill = false,
+                                appearancePreference = appearance,
+                                onAppearancePreferenceChanged = { appearance = it },
+                                onOpenSupport = {},
+                                onChangeTill = {},
+                                onSignOut = {},
+                                onDestinationChanged = { routeAuthority.replace(it) },
+                                railRouteAuthority = routeAuthority,
+                                reviewLayout = reviewLayout,
+                                onOpenReviewLayout = if (reviewLayout != null) ({ layoutMenuOpen = true }) else null,
+                                edgeToEdgeReview = edgeToEdgeReview,
                                 backgroundState = backgroundState,
-                                onImportBackground = backgroundController::import,
-                                onResetBackground = backgroundController::reset,
-                                onSelectBackgroundPreset = backgroundController::selectPreset,
-                                onUseSavedBackground = backgroundController::useSavedCustom,
-                                onCancelBackground = backgroundController::cancel,
-                                onClearBackgroundNotice = backgroundController::clearNotice,
-                            )
+                                overlays = {
+                                    if (layoutMenuOpen && reviewLayout != null) {
+                                        ExecutiveReviewLayoutDialog(
+                                            login = layoutLogin,
+                                            layout = reviewLayout,
+                                            onSwitch = { selected ->
+                                                layoutStore.select(selected)
+                                                layoutLogin = selected
+                                                layoutMenuOpen = false
+                                            },
+                                            onDismiss = { layoutMenuOpen = false },
+                                        )
+                                    }
+                                },
+                            ) { route, navigateTo ->
+                                if (route == Destination.Gaming) {
+                                    GamingReviewSpecimen(reviewLayout)
+                                } else {
+                                    FoundationSpecimen(
+                                        destination = route,
+                                        destinations = destinations,
+                                        navigateTo = navigateTo,
+                                        backgroundState = backgroundState,
+                                        onImportBackground = backgroundController::import,
+                                        onResetBackground = backgroundController::reset,
+                                        onSelectBackgroundPreset = backgroundController::selectPreset,
+                                        onUseSavedBackground = backgroundController::useSavedCustom,
+                                        onCancelBackground = backgroundController::cancel,
+                                        onClearBackgroundNotice = backgroundController::clearNotice,
+                                    )
+                                }
+                            }
                         }
 
                         ReviewScene.Splash -> ExecutiveEntrySplash()
@@ -162,10 +231,25 @@ private fun ExecutiveReview(scene: ReviewScene) {
                         )
                     }
                 }
-                ReviewDisclosure()
+                if (!edgeToEdgeReview) ReviewDisclosure()
             }
         }
     }
+}
+
+@Composable
+private fun ExecutiveReviewTheme(
+    appearance: AppearancePreference,
+    refinedFinish: Boolean,
+    edgeToEdgeReview: Boolean,
+    content: @Composable () -> Unit,
+) {
+    DCompanyTheme(
+        preference = appearance,
+        forceLightSystemBarIcons = edgeToEdgeReview,
+        refinedWorkspaceFinish = refinedFinish,
+        content = content,
+    )
 }
 
 @Composable

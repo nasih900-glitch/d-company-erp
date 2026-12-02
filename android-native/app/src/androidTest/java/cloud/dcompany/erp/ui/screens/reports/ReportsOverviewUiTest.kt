@@ -531,6 +531,25 @@ class ReportsOverviewUiTest {
     }
 
     @Test
+    fun selectedDevicesTabStaysInsideViewportAfterResize() {
+        val width = mutableStateOf(1_280)
+        render(
+            width.value,
+            800,
+            1f,
+            wideState().copy(operationalTab = ReportsOperationalTab.DEVICES),
+            currentWidth = { width.value },
+        )
+        compose.runOnIdle { width.value = 500 }
+        val devices = compose.onNodeWithTag("premium-tab-DEVICES").assertIsDisplayed()
+        val tabBounds = devices.getUnclippedBoundsInRoot()
+        val menuBounds = compose.onNodeWithTag("reports-period-menu").getUnclippedBoundsInRoot()
+        val rootBounds = compose.onNodeWithTag("reports-capture-root").getUnclippedBoundsInRoot()
+        assertTrue("The selected tab must not clip at the left edge", tabBounds.left >= rootBounds.left)
+        assertTrue("The selected tab must not clip behind the period picker", tabBounds.right <= menuBounds.left)
+    }
+
+    @Test
     fun operationalTabsReuseAdmittedValuesAndInventoryHasIndependentAuthority() {
         val admitted = wideState()
         val current = mutableStateOf(admitted)
@@ -646,6 +665,7 @@ class ReportsOverviewUiTest {
         onRetry: () -> Unit = {},
         currentState: (() -> ReportsUiState)? = null,
         onOperationalTab: (ReportsOperationalTab) -> Unit = {},
+        currentWidth: () -> Int = { widthDp },
         callbacks: (ReportsSurface?, ReportPeriod?) -> Unit = { _, _ -> },
     ) {
         val density = compose.activity.resources.displayMetrics.density
@@ -654,7 +674,7 @@ class ReportsOverviewUiTest {
                 DCompanyTheme(AppearancePreference.Night) {
                     Surface(color = MaterialTheme.colorScheme.background) {
                         Box(
-                            Modifier.width(widthDp.dp).height(heightDp.dp).testTag("reports-capture-root"),
+                            Modifier.width(currentWidth().dp).height(heightDp.dp).testTag("reports-capture-root"),
                         ) {
                             WorkspaceScaffold(
                                 destinations = if (realisticOwnerNavigation) {

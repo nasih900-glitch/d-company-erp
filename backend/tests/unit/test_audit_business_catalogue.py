@@ -28,7 +28,7 @@ from app.services.audit.recorder import _enrich_manual_audit_row, json_safe
 
 
 def test_catalogue_contains_32_unique_real_operations_with_valid_states():
-    assert len(BY_CODE) == len(CATALOGUE) == 32
+    assert len(BY_CODE) == len(CATALOGUE) == 34
     assert BY_CODE["POS-NVC"].label == "No-value receipt corrected; no payout"
     assert BY_CODE["STK-RCR"].label == "Mistaken sale stock restored; no payout"
     assert "STK-XFR" not in BY_CODE

@@ -239,11 +239,21 @@ class AndroidPerformanceOwnershipContractTest {
                 "${'$'}{state.readyForPos.size} payment due" in headline &&
                 "${'$'}{shift.label}" in headline,
         )
+        val rowProjection = tableRow.between("val row = remember(", "val presentation by remember(row)")
         assertTrue(
             "Only active or locally pending-start rows may observe the one-second clock",
             "val shouldTick = session?.status == \"active\"" in tableRow &&
                 "session?.status == \"starting\" && session.localState == GamingSessionState.START_PENDING" in tableRow &&
-                "val nowMillis = if (shouldTick) wallClock.value else frozenMillis" in tableRow,
+                tableRow.countOccurrences("wallClock.value") == 1 &&
+                "nowMillis = if (shouldTick) wallClock.value else frozenMillis" in rowProjection,
+        )
+        assertTrue(
+            "A timer tick must leave station status, price and action controls outside the clock read",
+            "derivedStateOf(structuralEqualityPolicy())" in rowProjection &&
+                "derivedStateOf(structuralEqualityPolicy()) { row.value.presentation }" in tableRow &&
+                "derivedStateOf(structuralEqualityPolicy()) { row.value.pricingValue }" in tableRow &&
+                tableRow.countOccurrences("row.value.") == 4 &&
+                tableRow.countOccurrences("row.value.timerValue") == 2,
         )
         assertFalse("The board header must never observe the one-second clock", "wallClock.value" in headline)
         val hero = gaming.between("private fun GamingStationHero(", "@Composable\nprivate fun GamingStationArtwork(")

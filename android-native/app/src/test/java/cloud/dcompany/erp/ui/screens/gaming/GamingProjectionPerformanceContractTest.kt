@@ -11,18 +11,24 @@ import org.junit.Test
 class GamingProjectionPerformanceContractTest {
 
     @Test
-    fun `station action card observes only structural status while body owns the clock`() {
+    fun `station clock updates the elapsed and billing values without recomposing static detail`() {
         val source = Files.newBufferedReader(
             projectRoot().resolve("src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingScreen.kt"),
         ).use { it.readText() }
         val card = source.between("internal fun GamingStationCard(", "internal fun OrphanPackageExtensionBanner(")
-        val body = source.between("private fun StationBody(", "internal fun stationPresentation(")
+        val body = source.between("private fun StationBody(", "private fun StationElapsedValue(")
+        val elapsed = source.between("private fun StationElapsedValue(", "private fun StationBillingValues(")
+        val billing = source.between("private fun StationBillingValues(", "internal fun stationPresentation(")
 
         assertTrue("Outer status must retain structural equality", "derivedStateOf(structuralEqualityPolicy())" in card)
         assertFalse("Do not read each tick into the entire action card", "val nowMillis =" in card)
-        assertTrue("Body receives the State, not a read timestamp", "wallClock = wallClock" in card)
-        assertTrue("Visible timers must still observe the clock", "val nowMillis = if (shouldTick) wallClock.value else frozenMillis" in body)
-        assertTrue("Timer text must continue rendering actual elapsed time", "value = formatElapsed(elapsed)" in body)
+        assertFalse("Do not read each tick into the static station body", "wallClock.value" in body)
+        assertTrue("The body must render both dynamic values", "StationElapsedValue(" in body && "StationBillingValues(" in body)
+        assertTrue("Elapsed display retains the active or frozen time", "if (shouldTick) wallClock.value else frozenMillis" in elapsed)
+        assertTrue("Timer text must continue rendering actual elapsed time", "value = formatElapsed(elapsed)" in elapsed)
+        assertTrue("A fixed package does not observe time", "if (shouldTick && !packageBilling) wallClock.value else frozenMillis" in billing)
+        assertTrue("Only changes to the estimate invalidate billing", "derivedStateOf(structuralEqualityPolicy())" in billing)
+        assertTrue("Keep the shared billing estimate", "estimatedCurrentAmountMinor(session, nowMillis)" in billing)
         assertTrue("Static date parsing must be keyed to source fields", "remember(session?.startAt, session?.timerMinutes)" in body)
     }
 

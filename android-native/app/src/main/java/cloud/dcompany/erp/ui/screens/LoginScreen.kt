@@ -577,11 +577,10 @@ internal fun LoginWorkspace(
                             .padding(16.dp)
                             .widthIn(max = 488.dp)
                             .fillMaxWidth()
-                            .fillMaxHeight()
                             .testTag("login-form-zone"),
                     ) {
                         Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 20.dp),
                         ) {
                             LoginBrandHeader(
@@ -642,9 +641,9 @@ private fun LoginGlassPanel(
         },
     ) {
         if (glassReady) {
-            Box(Modifier.fillMaxSize().testTag("login-glass-material"))
+            Box(Modifier.matchParentSize().testTag("login-glass-material"))
         } else {
-            Canvas(Modifier.fillMaxSize().testTag("login-glass-material")) {
+            Canvas(Modifier.matchParentSize().testTag("login-glass-material")) {
                 drawRect(
                     brush = Brush.linearGradient(
                         0f to Color.White.copy(alpha = 0.13f),

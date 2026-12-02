@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -100,11 +101,13 @@ internal fun GamingDurationDial(
     remainingFraction: Float? = null,
 ) {
     if (choices.isEmpty()) return
-    val options = choices.sortedWith(compareBy(GamingDurationChoice::minutes, GamingDurationChoice::packageId))
+    val options = remember(choices) {
+        choices.sortedWith(compareBy(GamingDurationChoice::minutes, GamingDurationChoice::packageId))
+    }
     val selectedIndex = options.indexOfFirst { it.packageId == selectedPackageId }
         .takeIf { it >= 0 } ?: 0
     val selected = options[selectedIndex]
-    val stops = durationDialStopProgress(options.map { it.minutes })
+    val stops = remember(options) { durationDialStopProgress(options.map { it.minutes }) }
     var laterClockMarkRevealed by remember(options, gestureContextKey) { mutableStateOf(false) }
     val showHourMark = laterClockMarkRevealed || selected.minutes >= 60
     var observedSelection by remember(options, gestureContextKey) {
@@ -285,22 +288,18 @@ internal fun GamingDurationDial(
                 .then(dialSemantics),
             contentAlignment = Alignment.Center,
         ) {
+            // Keep the face in its own display list. Dragging the marker must not
+            // recreate the 60 fixed ticks and circles on each pointer update.
             Canvas(
                 modifier = Modifier.size(dialSize)
+                    .graphicsLayer()
                     .testTag("gaming-control-ring-geometry")
                     .semantics {
                         contentDescription = "Gaming duration ring. The booking marker stays fixed while the inner trace shows remaining time."
                     },
             ) {
-                // Raw finger positions and animation frames invalidate drawing only.
-                val dragAngle = liveDragAngle
-                val displayedAngle = dragAngle ?: animatedAngle.value
-                val vividGold = dialAccent
-                val paleGold = dialAccentSoft
                 val radius = size.minDimension * 0.40f
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val topLeft = Offset(center.x - radius, center.y - radius)
-                val diameter = radius * 2f
                 val tickOuter = radius - 12.dp.toPx()
 
                 drawCircle(
@@ -335,12 +334,21 @@ internal fun GamingDurationDial(
                     center = center,
                     style = Stroke(2.dp.toPx()),
                 )
+            }
+            Canvas(Modifier.size(dialSize)) {
+                // Finger positions and animation frames update only the moving arc and knob.
+                val dragAngle = liveDragAngle
+                val displayedAngle = dragAngle ?: animatedAngle.value
+                val radius = size.minDimension * 0.40f
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val topLeft = Offset(center.x - radius, center.y - radius)
+                val diameter = radius * 2f
                 // Minute positions follow the clock and remain frozen after Start.
                 // A drag previews the arc without inventing an unpublished tariff.
                 val selectedSweep = (dragAngle?.let { it - DURATION_DIAL_START }
                     ?: stops[selectedIndex]).coerceIn(1f, 360f)
                 drawArc(
-                    color = vividGold,
+                    color = dialAccent,
                     startAngle = DURATION_DIAL_START,
                     sweepAngle = selectedSweep,
                     useCenter = false,
@@ -354,9 +362,9 @@ internal fun GamingDurationDial(
                     center.y + radius * sin(radians).toFloat(),
                 )
                 drawCircle(dialCentre, radius = 8.dp.toPx(), center = knob)
-                drawCircle(paleGold, radius = 6.dp.toPx(), center = knob)
+                drawCircle(dialAccentSoft, radius = 6.dp.toPx(), center = knob)
                 drawCircle(
-                    vividGold, radius = 8.dp.toPx(), center = knob,
+                    dialAccent, radius = 8.dp.toPx(), center = knob,
                     style = Stroke(1.5.dp.toPx()),
                 )
             }

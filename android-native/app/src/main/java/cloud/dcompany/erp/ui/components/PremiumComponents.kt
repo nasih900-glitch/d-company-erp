@@ -9,6 +9,7 @@ import cloud.dcompany.erp.ui.theme.operationalInformationContainer
 import cloud.dcompany.erp.ui.theme.operationalWarning
 import cloud.dcompany.erp.ui.theme.operationalWarningContainer
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -43,11 +46,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -402,16 +412,30 @@ fun SearchInput(
 
 data class TabOption(val id: String, val label: String, val count: Int? = null)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PremiumTabBar(
     options: List<TabOption>,
     selectedId: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    keepSelectedVisible: Boolean = false,
 ) {
     val glassAvailable = LocalWorkspaceGlassScene.current != null
+    val selectedTab = if (keepSelectedVisible) remember { BringIntoViewRequester() } else null
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    if (selectedTab != null) {
+        LaunchedEffect(selectedId, viewportWidth) {
+            if (viewportWidth > 0) {
+                withFrameNanos { }
+                selectedTab.bringIntoView()
+            }
+        }
+    }
     Row(
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        modifier = modifier.fillMaxWidth()
+            .then(if (selectedTab != null) Modifier.onSizeChanged { viewportWidth = it.width } else Modifier)
+            .horizontalScroll(rememberScrollState())
             .clip(Radius.shapeMd)
             .then(
                 if (glassAvailable) Modifier
@@ -434,6 +458,7 @@ fun PremiumTabBar(
             }
             Row(
                 Modifier.heightIn(min = 48.dp).clip(Radius.shapeSm)
+                    .then(if (selected && selectedTab != null) Modifier.bringIntoViewRequester(selectedTab) else Modifier)
                     .then(
                         when {
                             selected -> Modifier.background(selectedContainer, Radius.shapeSm)

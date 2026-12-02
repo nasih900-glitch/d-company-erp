@@ -301,13 +301,19 @@ class ShiftOverviewUiTest {
         val empty = ShiftCloseBlockerCounts(0, 0, 0, 0, 0, 0)
         val state = mutableStateOf(shiftFixtureState().copy(closeBlockers = empty.copy(serverHeldOrderCount = 1)))
         var reviewed = false
+        var openedPos = false
         compose.setContent {
             DCompanyTheme {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
                     Box(Modifier.width(872.dp).height(400.dp).testTag("shift-blocker-review-viewport")) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            ShiftDashboardOverview(state.value, onRefresh = {}, onReview = { reviewed = true })
+                            ShiftDashboardOverview(
+                                state.value,
+                                onRefresh = {},
+                                onReview = { reviewed = true },
+                                onReviewPos = { openedPos = true },
+                            )
                             CloseShiftCard(state.value, true, true, true,
                                 remember { BringIntoViewRequester() },
                                 ShiftCloseCallbacks({}, {}, {}, {}, {},
@@ -319,6 +325,8 @@ class ShiftOverviewUiTest {
         }
         compose.onNodeWithText("1 saved task needs review").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("shift-cached-close-blockers").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Open POS").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertTrue(openedPos) }
         compose.onNodeWithText("Review & close shift").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertTrue(reviewed) }
         compose.onNodeWithText("Not counted yet").performScrollTo().assertIsDisplayed()
@@ -336,6 +344,39 @@ class ShiftOverviewUiTest {
         compose.onNodeWithText("Not counted yet").assertDoesNotExist()
         compose.onNodeWithText("Close shift").performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Count cash · server review still required").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun shiftChecklistShowsPermittedRoutesAndSyncAvailability() {
+        val state = mutableStateOf(shiftFixtureState().copy(
+            online = false,
+            closeBlockers = ShiftCloseBlockerCounts(2, 1, 0, 1, 1, 0),
+        ))
+        var openedGaming = false
+        var refreshed = false
+        compose.setContent {
+            DCompanyTheme {
+                Column(Modifier.width(400.dp).height(500.dp).verticalScroll(rememberScrollState())) {
+                    ShiftDashboardOverview(
+                        state.value,
+                        onRefresh = { refreshed = true },
+                        onReview = {},
+                        onReviewGaming = { openedGaming = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("1 held POS bill").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Open POS").assertDoesNotExist()
+        compose.onNodeWithText("Open Gaming").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertTrue(openedGaming) }
+        compose.onNodeWithText("2 saved actions waiting to sync").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Reconnect to sync").performScrollTo().assertIsNotEnabled()
+
+        compose.runOnIdle { state.value = state.value.copy(online = true) }
+        compose.onNodeWithText("Sync and refresh").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertTrue(refreshed) }
     }
 
     @OptIn(ExperimentalFoundationApi::class)

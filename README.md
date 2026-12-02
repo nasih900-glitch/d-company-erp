@@ -127,11 +127,10 @@ separately identified prototype, not another supported ERP app.
   links only to the live web ERP and verified artifacts from the official GitHub repository.
 
 Tagging a release that exactly matches the Android `versionName` triggers
-`.github/workflows/release.yml`. The local unshipped fallback is `3.1.79`,
-Android installation build `86`, Room `58` and Alembic `0105`. Its production
-installer admission is closed pending actual runtime, Redis and fleet evidence;
-release/device gates remain pending. See the
-[current candidate](docs/V3_1_79_RELEASE_CANDIDATE.md) for bounded local evidence.
+`.github/workflows/release.yml`. The local release candidate is `3.1.80`,
+Android installation build `87`, Room `58` and Alembic `0105`.
+See the [candidate record](docs/V3_1_80_RELEASE_CANDIDATE.md) for the
+coordinated release scope and pending evidence.
 The candidate also carries separately scoped, image-bound security assessments
 and readonly PostgreSQL configuration admission checks; scanner thresholds,
 raw evidence and production-release gates remain required.

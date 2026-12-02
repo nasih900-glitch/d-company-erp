@@ -13,7 +13,7 @@ import io
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.api.v1.reports.router import ReportsOverviewV2DTO
+    from app.api.v1.reports.router import ReportsOverviewV2DTO, StationHoursDTO
 
 
 OVERVIEW_CSV_COLUMNS = (
@@ -279,4 +279,31 @@ def serialize_overview_csv(overview: ReportsOverviewV2DTO) -> bytes:
             devices.time_basis,
             "unknown" if device.play_elapsed_ms is None else "available",
         )
+    return output.getvalue().encode("utf-8")
+
+
+
+def serialize_station_hours_csv(report: StationHoursDTO) -> bytes:
+    """Verified station totals with explicit counts for unattributed sessions."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow((
+        "csv_schema_version", "branch_id", "period_start", "period_end", "timezone",
+        "row_type", "station_id", "station_code", "station_name", "verified_play_ms",
+        "verified_sessions_count", "unallocated_sessions_count",
+    ))
+    metadata = (
+        "reports.station_hours.csv.v1", str(report.branch_id), report.period_start.isoformat(),
+        report.period_end.isoformat(), _editable_text(report.timezone),
+    )
+    writer.writerow((
+        *metadata, "summary", "", "", "", report.verified_play_ms,
+        report.verified_sessions_count, report.unallocated_sessions_count,
+    ))
+    for station in report.stations:
+        writer.writerow((
+            *metadata, "station", str(station.station_id), _editable_text(station.station_code),
+            _editable_text(station.station_name), station.verified_play_ms,
+            station.verified_sessions_count, "",
+        ))
     return output.getvalue().encode("utf-8")

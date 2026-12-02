@@ -775,7 +775,7 @@ class AndroidReleasePipelineTest(unittest.TestCase):
         self.assertIn("--env-file .env.production.example config --quiet", coordinated_job)
         self.assertNotIn("docker buildx build", coordinated_job)
         self.assertNotIn("scan-production-images", coordinated_job)
-        self.assertIn("needs: coordinated-release-gates", image_job)
+        self.assertIn("    needs: release-authority\n", image_job)
         self.assertIn("caddy validate --config /etc/caddy/Caddyfile", image_job)
         self.assertIn("verify-postgres16-image-compatibility.sh", image_job)
         self.assertIn("verify-production-runtime-images.sh", image_job)
@@ -798,7 +798,7 @@ class AndroidReleasePipelineTest(unittest.TestCase):
                 image_start = workflow.index("  production-image-gates:")
                 instrumentation_start = workflow.index("  android-instrumentation:")
                 image_job = workflow[image_start:instrumentation_start]
-                self.assertIn("needs: coordinated-release-gates", image_job)
+                self.assertIn("    needs: release-authority\n", image_job)
 
             with self.subTest(workflow=workflow_path.name):
                 self.assertIn("runs-on: ubuntu-24.04", image_job)

@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -256,6 +258,53 @@ internal fun executiveRailEdgeScrollDelta(
 internal fun executiveRailScrubEnabled(touchExplorationEnabled: Boolean): Boolean =
     !touchExplorationEnabled
 
+/** A pointer move can reuse the row geometry until placement, scroll, or the target model changes. */
+internal class ExecutiveRailTargetGeometry {
+    private var viewportCoordinates: LayoutCoordinates? = null
+    private val targetCoordinates = mutableMapOf<Destination, LayoutCoordinates>()
+    private var cachedTargets: List<ExecutiveRailTargetBounds>? = null
+    private var cachedDestinations = emptyList<Destination>()
+    private var cachedViewport = Rect.Zero
+    private var cachedScrollOffset = 0
+
+    fun setViewportCoordinates(coordinates: LayoutCoordinates) {
+        viewportCoordinates = coordinates
+        cachedTargets = null
+    }
+
+    fun setTargetCoordinates(destination: Destination, coordinates: LayoutCoordinates) {
+        targetCoordinates[destination] = coordinates
+        cachedTargets = null
+    }
+
+    fun viewportBoundsInRoot(): Rect? = viewportCoordinates?.takeIf { it.isAttached }?.boundsInRoot()
+
+    fun targetBoundsInRoot(destination: Destination): Rect? =
+        targetCoordinates[destination]?.takeIf { it.isAttached }?.boundsInRoot()
+
+    fun scrubTargets(
+        destinations: List<Destination>,
+        viewport: Rect,
+        scrollOffset: Int,
+    ): List<ExecutiveRailTargetBounds> {
+        val cached = cachedTargets
+        if (cached != null && cachedDestinations == destinations && cachedViewport == viewport &&
+            cachedScrollOffset == scrollOffset
+        ) return cached
+
+        return destinations.mapNotNull { destination ->
+            targetBoundsInRoot(destination)?.let { bounds ->
+                ExecutiveRailTargetBounds(destination, bounds.left, bounds.top, bounds.right, bounds.bottom)
+            }
+        }.also {
+            cachedDestinations = destinations
+            cachedViewport = viewport
+            cachedScrollOffset = scrollOffset
+            cachedTargets = it
+        }
+    }
+}
+
 private data class ActiveExecutiveRailScrub(
     var state: ExecutiveRailScrubState,
     var pointerInRoot: Offset,
@@ -274,7 +323,7 @@ internal fun Modifier.executiveRailLiveScrub(
     policy: ExecutiveRailScrubPolicy,
     scrollState: ScrollState,
     viewportBoundsInRoot: () -> Rect?,
-    targetBoundsInRoot: () -> List<ExecutiveRailTargetBounds>,
+    targetBoundsInRoot: (Rect) -> List<ExecutiveRailTargetBounds>,
     routeAuthority: ExecutiveRailRouteAuthority,
     onRouteBeforeCommit: (Destination) -> Unit,
     onRouteAfterCommit: (Destination) -> Unit,
@@ -343,11 +392,12 @@ internal fun Modifier.executiveRailLiveScrub(
             }
             fun moveToTarget(
                 session: ActiveExecutiveRailScrub,
+                viewport: Rect,
                 previousPointer: Offset,
                 nowMillis: Long,
             ) {
                 val previousCandidate = session.state.candidate
-                val targets = targetBoundsInRoot()
+                val targets = targetBoundsInRoot(viewport)
                 fun targetAt(position: Offset) = executiveRailTargetAt(
                     x = position.x,
                     y = position.y,
@@ -453,7 +503,7 @@ internal fun Modifier.executiveRailLiveScrub(
                 val inEdgeZone = current.y < viewport.top + policy.edgeZonePx ||
                     current.y > viewport.bottom - policy.edgeZonePx
                 if (previous != current && !(session.waitingForInterior && inEdgeZone)) {
-                    moveToTarget(session, previous, SystemClock.uptimeMillis())
+                    moveToTarget(session, viewport, previous, SystemClock.uptimeMillis())
                 }
             }
             try {
@@ -464,7 +514,7 @@ internal fun Modifier.executiveRailLiveScrub(
                     val origin = executiveRailTargetAt(
                         x = downInRoot.x,
                         y = downInRoot.y,
-                        targets = targetBoundsInRoot(),
+                        targets = targetBoundsInRoot(viewport),
                         currentCandidate = null,
                         hysteresisPx = 0f,
                     ) ?: return@awaitEachGesture
