@@ -28,6 +28,7 @@ RELEASE_VERSION = "3.1.79"
 RELEASE_BUILD = 86
 RELEASE_SCHEMA = "0105"
 CANDIDATE_SERVICES = ("postgres", "backend", "frontend", "caddy")
+RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 87: "3.1.80"}
 
 
 def fixed_sha(value, label, size=64):
@@ -235,24 +236,26 @@ def write_deployment_receipt(args, reviewed: dict) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def staging_identity(root: Path, revision: str) -> tuple[str, dict, dict, str]:
+def staging_identity(root: Path, revision: str, *, build: int = RELEASE_BUILD) -> tuple[str, dict, dict, str]:
+    require(type(build) is int and build in RETAINED_REDIS_RELEASES, "unsupported retained Redis release")
+    version = RETAINED_REDIS_RELEASES[build]
     receipt, digest = read_root_document(deployment_receipt_path(revision))
     READY["check_fields"](receipt, {
         "schema_version", "version_code", "version_name", "source_git_sha", "source_archive_sha256",
         "database_head", "project", "repo_root", "candidate_images", "retained_redis", "redis_receipt_sha256",
-    }, "accepted Build 72 deployment")
+    }, f"accepted Build {build} deployment")
     require(type(receipt["schema_version"]) is int and receipt["schema_version"] == 1
-            and type(receipt["version_code"]) is int and receipt["version_code"] == RELEASE_BUILD
-            and receipt["version_name"] == RELEASE_VERSION and receipt["source_git_sha"] == revision
+            and type(receipt["version_code"]) is int and receipt["version_code"] == build
+            and receipt["version_name"] == version and receipt["source_git_sha"] == revision
             and receipt["database_head"] == RELEASE_SCHEMA and receipt["repo_root"] == deployment_root(root),
-            "accepted Build 72 deployment does not match the requested release")
-    fixed_sha(receipt["source_archive_sha256"], "accepted Build 72 source archive")
+            f"accepted Build {build} deployment does not match the requested release")
+    fixed_sha(receipt["source_archive_sha256"], f"accepted Build {build} source archive")
     project = receipt["project"]
     require(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", project), "invalid deployment Compose project")
     expected = receipt["candidate_images"]
-    READY["check_fields"](expected, set(CANDIDATE_SERVICES), "accepted Build 72 running images")
+    READY["check_fields"](expected, set(CANDIDATE_SERVICES), f"accepted Build {build} running images")
     for image in expected.values():
-        READY["check_hex"](image, 64, "accepted Build 72 running image", prefix="sha256:")
+        READY["check_hex"](image, 64, f"accepted Build {build} running image", prefix="sha256:")
     redis = verify_retained_redis(project, receipt["retained_redis"], receipt["redis_receipt_sha256"])
     verify_live_schema(project, expected["postgres"])
     return project, expected, redis, digest

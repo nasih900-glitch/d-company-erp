@@ -593,16 +593,19 @@ def _inspect_running_release(payload: dict[str, Any]) -> dict[str, Any]:
     if version == "3.1.79" or code == 86:
         if version != "3.1.79" or type(code) is not int or code != 86:
             raise AndroidReleaseStagingError("Build 86 staging requires its exact Android version pair")
+    if code in (86, 87):
         try:
             verifier = Path(__file__).resolve().parents[1] / "infra/scripts/verify-build72-upgrade-runtime.py"
-            project, expected, redis, receipt_digest = run_path(str(verifier))["staging_identity"](Path(root), revision)
+            project, expected, redis, receipt_digest = run_path(str(verifier))["staging_identity"](
+                Path(root), revision, build=code,
+            )
             running = inspect_release_pair(
                 root, str(Path(root) / ".env"), version, revision, running=True, project_name=project,
                 services=tuple(expected), expected_images={"services": {name: {"image_id": image}
                                                                         for name, image in expected.items()}},
             )
         except (KeyError, OSError, TypeError, ValueError, RuntimeParityError, subprocess.TimeoutExpired) as exc:
-            raise AndroidReleaseStagingError("Exact Build 86 deployment or retained Redis proof failed") from exc
+            raise AndroidReleaseStagingError(f"Exact Build {code} deployment or retained Redis proof failed") from exc
         return {**running, "services": {**running["services"], "redis": redis},
                 "deployment_receipt_sha256": receipt_digest, "project_name": project}
     try:

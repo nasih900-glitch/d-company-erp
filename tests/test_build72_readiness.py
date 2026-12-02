@@ -429,6 +429,8 @@ def test_successful_deployment_receipt_is_private_bound_and_contains_no_credenti
     assert (project, expected, redis) == ("erp", images, {"version_name": "3.1.64", "retained": True})
     assert hashlib.sha256(receipt.read_bytes()).hexdigest() == digest
     assert observed == ["erp", "erp"]
+    with pytest.raises(ValueError, match="Build 87 deployment does not match"):
+        read(repository, CANDIDATE, build=87)
     with pytest.raises(FileNotFoundError):
         read(repository, "1" * 40)
 

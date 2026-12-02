@@ -10,7 +10,7 @@ import unittest
 from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from ops import stage_android_release as staging
 
@@ -1300,7 +1300,7 @@ class AndroidReleaseStagingTest(unittest.TestCase):
         running = {"version_name": "3.1.79", "source_git_sha": "1" * 40,
                    "services": {name: {"image_id": image} for name, image in images.items()}}
         with (
-            patch.object(staging, "run_path", return_value={"staging_identity": lambda *args: ("erp", images, redis, digest)}),
+            patch.object(staging, "run_path", return_value={"staging_identity": lambda *args, **kwargs: ("erp", images, redis, digest)}),
             patch.object(staging, "inspect_release_pair", return_value=running) as inspect,
         ):
             result = staging._inspect_running_release(payload)
@@ -1340,6 +1340,36 @@ class AndroidReleaseStagingTest(unittest.TestCase):
                             {"version_name": version, "version_code": code, "source_git_sha": "1" * 40}
                         )
             inspect.assert_not_called()
+
+    def test_build87_staging_fails_closed_without_its_own_retained_redis_receipt(self):
+        payload = {"version_name": "3.1.80", "version_code": 87, "source_git_sha": "1" * 40}
+        with (
+            patch.object(staging, "run_path", return_value={"staging_identity": Mock(side_effect=FileNotFoundError)}) as verifier,
+            patch.object(staging, "inspect_release_pair") as inspect,
+        ):
+            with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Exact Build 87 deployment or retained Redis proof failed"):
+                staging._inspect_running_release(payload)
+            verifier.return_value["staging_identity"].assert_called_once_with(
+                Path(staging.DEFAULT_REMOTE_ROOT), payload["source_git_sha"], build=87,
+            )
+            inspect.assert_not_called()
+
+    def test_build87_staging_checks_candidate_images_and_retains_proven_redis(self):
+        payload = {"version_name": "3.1.80", "version_code": 87, "source_git_sha": "1" * 40}
+        images = {name: "sha256:" + "2" * 64 for name in ("postgres", "backend", "frontend", "caddy")}
+        retained_redis = {"version_name": "3.1.64", "retained": True}
+        running = {"services": {name: {"image_id": image} for name, image in images.items()}}
+        identity = Mock(return_value=("erp", images, retained_redis, "3" * 64))
+        with (
+            patch.object(staging, "run_path", return_value={"staging_identity": identity}),
+            patch.object(staging, "inspect_release_pair", return_value=running) as inspect,
+        ):
+            result = staging._inspect_running_release(payload)
+        identity.assert_called_once_with(Path(staging.DEFAULT_REMOTE_ROOT), payload["source_git_sha"], build=87)
+        self.assertEqual(inspect.call_args.args[2:4], ("3.1.80", payload["source_git_sha"]))
+        self.assertEqual(inspect.call_args.kwargs["expected_images"], running)
+        self.assertEqual(result["services"]["redis"], retained_redis)
+        self.assertEqual(result["deployment_receipt_sha256"], "3" * 64)
 
     def test_superseded_build74_is_refused_before_any_runtime_inspection(self):
         with (
