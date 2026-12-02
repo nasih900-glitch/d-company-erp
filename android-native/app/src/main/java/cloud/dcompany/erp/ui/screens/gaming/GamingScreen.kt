@@ -9093,25 +9093,20 @@ internal fun StartSessionEditor(
                 .padding(top = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            if (pinActions) {
-                Column(
-                    Modifier.weight(1f).fillMaxWidth()
-                        .onSizeChanged { customerViewportSize = it }
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    // Keep the editor and its draft state mounted, but give the
-                    // inline Shift form the bounded scroll pane. Appending it
-                    // after all session options leaves only its heading visible.
-                    if (showInlineBlocker) blockerContent?.invoke() else optionsContent()
-                }
+            val editorModifier = if (pinActions) {
+                Modifier.weight(1f).fillMaxWidth()
+                    .onSizeChanged { customerViewportSize = it }
+                    .verticalScroll(rememberScrollState())
             } else {
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    if (showInlineBlocker) blockerContent?.invoke() else optionsContent()
-                }
+                Modifier.fillMaxWidth()
+            }
+            Column(
+                editorModifier,
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                // Keyboard insets can transfer scroll ownership while the
+                // inline Shift form is open. Keep its amount and focus mounted.
+                if (showInlineBlocker) blockerContent?.invoke() else optionsContent()
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Column(Modifier.fillMaxWidth()) {

@@ -61,6 +61,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.swipe
@@ -81,6 +82,7 @@ import cloud.dcompany.erp.ui.WorkspaceScaffold
 import cloud.dcompany.erp.ui.captureToImage
 import cloud.dcompany.erp.ui.components.SyncAvailabilityProblem
 import cloud.dcompany.erp.ui.screens.shift.InlineShiftOpeningContent
+import cloud.dcompany.erp.ui.screens.shift.OpenShiftForm
 import cloud.dcompany.erp.ui.screens.shift.ShiftUiState
 import cloud.dcompany.erp.ui.theme.DCompanyTheme
 import org.junit.Assert.assertTrue
@@ -155,6 +157,41 @@ class GamingInlineShiftWorkspaceUiTest {
         compose.runOnIdle { stationId.value = "ps5-3" }
         probe.assertHeightIsEqualTo(208.dp)
         dialProbe.assertHeightIsEqualTo(196.dp)
+    }
+
+    @Test
+    fun openingFloatSurvivesChangingTheEditorScrollOwner() {
+        val pinActions = mutableStateOf(true)
+        compose.setContent {
+            DCompanyTheme {
+                StartSessionEditor(
+                    station = Station("ps5-1", "PS5-1", "PS5 Station 1", "ps5", 12_000),
+                    onDismiss = {},
+                    onConfirm = { _, _, _, _, _, _ -> },
+                    embedded = true,
+                    externallyHostedDial = true,
+                    startEnabled = false,
+                    showInlineBlocker = true,
+                    pinActions = pinActions.value,
+                    blockerContent = {
+                        OpenShiftForm(
+                            online = true,
+                            busy = false,
+                            canOpen = true,
+                            blockedByRejectedShift = false,
+                            onOpenShift = {},
+                        )
+                    },
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Opening float, zero").performTextReplacement("25")
+        val populatedFloat = compose.onNodeWithContentDescription("Opening float, 25")
+        populatedFloat.assertExists()
+        compose.runOnIdle { pinActions.value = false }
+        populatedFloat.assertExists()
+        compose.runOnIdle { pinActions.value = true }
+        populatedFloat.assertExists()
     }
 
     @Test fun inlineShiftOwnsScrollableBodyAndReturnsExactDualFourSixtyMinuteDraft() {
@@ -464,11 +501,13 @@ class GamingInlineShiftWorkspaceUiTest {
         compose.runOnIdle { assertEquals(0, starts) }
         val openingFloat = compose.onNodeWithContentDescription("Opening float, zero")
         revealShiftDetailTarget(openingFloat, "Opening float")
-        openingFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-            .performClick().performTextInput("25")
+        openingFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        compose.waitForIdle()
+        openingFloat.performTextReplacement("25")
+        val populatedFloat = compose.onNodeWithContentDescription("Opening float, 25")
+        populatedFloat.assertExists()
         // Also constrain the shell to an IME-sized viewport, independently of emulator IME choice.
         compose.runOnIdle { viewportHeight.value = 480.dp }
-        val populatedFloat = compose.onNodeWithContentDescription("Opening float, 25")
         revealShiftDetailTarget(populatedFloat, "Populated opening float")
         populatedFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performImeAction()
         assertPermanentRingGeometry(requireFullContainment = false)
