@@ -638,6 +638,10 @@ class GamingGlassUiTest {
         compose.onNodeWithTag("gaming-station-ps5-1", useUnmergedTree = true)
             .assertIsDisplayed()
         assertStationStatus("ps5-1", "ACTIVE")
+        // Checking the station row scrolls away from the expansion, and the new
+        // session resets the pane's own scroll position. Bring the expansion
+        // back before using gestures to reach its controls.
+        compactBoard.performScrollToNode(hasTestTag("gaming-inline-expansion-ps5-1"))
         val players = compose.onNode(
             hasText("Players") and hasClickAction() and
                 hasAnyAncestor(hasTestTag("gaming-control-pane")),
