@@ -256,7 +256,7 @@ class AndroidPerformanceOwnershipContractTest {
                 tableRow.countOccurrences("row.value.timerValue") == 2,
         )
         assertFalse("The board header must never observe the one-second clock", "wallClock.value" in headline)
-        val hero = gaming.between("private fun GamingStationHero(", "@Composable\nprivate fun GamingStationArtwork(")
+        val hero = gaming.between("private fun GamingStationHero(", "private fun gamingHeroShowsStopAction(")
         assertTrue(
             "The selected hero keeps its separately gated active-session clock ownership",
             "if (ticking) wallClock.value else frozenNow" in hero,
