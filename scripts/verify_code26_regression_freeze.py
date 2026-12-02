@@ -3948,7 +3948,7 @@ REVIEWED_CODE30_4_BUILD86_SHA256 = {
 
 REVIEWED_CODE30_4_BUILD88_SHA256 = {
     '.env.production.example': '4a3403dde214346b9586244638cd166351169843efe046524fea6c1278fba8fb',
-    '.github/actions/scan-production-images/action.yml': 'd7cb24ba2d391818d0bbac8441c35431bf6278959ef712c70252b113075104cd',
+    '.github/actions/scan-production-images/action.yml': 'd5c546f37fbf2b88b5dfced30aef8f7fb6144c219fdc1913ce76f378ba6f223b',
     '.github/workflows/ci.yml': '83175ce74e0497f97bb966c0ac3759f12886e8e56000eb7659ddd79ebf1357b9',
     '.github/workflows/release.yml': '10492f58c2b20a6222bc1155e1af597579b3a94a5c46f1ca4df86f1085659f3c',
     'PROJECT_STATE.md': '4e3e236563ddd48b53e9a91612bbe7eb2c1949f2cb5e5c0257a454cc164e8f9d',
@@ -4051,7 +4051,7 @@ REVIEWED_CODE30_4_BUILD88_SHA256 = {
     'tests/test_caddy_dependency_security.py': 'e23e3c62bd18d0f29bc39697d104f07f390a10152c118022f86b5037e3f014f0',
     'tests/test_ci_docker_connection.py': '7b3f566a06638bd745f8c9099d1b6f3915b8d5d34df07887168267e07ab30bb8',
     'tests/test_code26_physical_audit_lane.py': '4fe3c3331bf5343061221525d765b74825545c849ffcec0e026f6d04c59c959d',
-    'tests/test_hardened_scanner_runtime.py': 'de43e22101674815abe6734f87bfde13679a115c31b5d9c87e76450ddb5a96ac',
+    'tests/test_hardened_scanner_runtime.py': '36204800fd09cb61eb22a6facbc8795c45f4d42c08c121e26f8c13dd6af9bdea',
     'tests/test_offer_preflight.py': '23bd6d9d6206bfa98d0180b471bc393c81199d42d0efe27dcd9b64ed54877c78',
     'tests/test_openssl_vendor_fixed.py': '74915a9b6094792010c54eb36be12226bee02b712d5e27df59e024459367813b',
     'tests/test_service_openssl_assessments.py': '5659b76e0117d3f15b529e7a1c8844391dd3c34bd2b491c45c9c39528459658e',

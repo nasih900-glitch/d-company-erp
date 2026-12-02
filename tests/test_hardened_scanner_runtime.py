@@ -1050,7 +1050,7 @@ def test_grype_summary_timeout_retains_original_status_and_report(tmp_path):
 @pytest.mark.parametrize("mode", ("success", "scan-failure", "unlisted-private-file"))
 def test_action_hands_off_exact_caddy_proofs_and_cleans_only_owned_evidence(tmp_path, mode):
     action = (ROOT / ".github/actions/scan-production-images/action.yml").read_text()
-    start = action.index('        for evidence in hardened-scan-metadata.txt')
+    start = action.index('        for package in libcrypto3 libssl3; do')
     end = action.index('        sudo rmdir "$scanner_evidence"', start)
     block = action[start:end] + '        sudo rmdir "$scanner_evidence"\n'
     assert block.count('caddy-zlib-runtime.raw.json caddy-zlib-runtime.json') == 2

@@ -297,9 +297,6 @@ runs:
               "$archive" "$evidence_dir/$package-3.5.9-r1.apk"
           fi
         done
-        sudo chown -R "$runner_uid:$runner_gid" "$evidence_dir/openssl-backport-export"
-        sudo find "$evidence_dir/openssl-backport-export" -type d -exec chmod 0700 {} +
-        sudo find "$evidence_dir/openssl-backport-export" -type f -exec chmod 0600 {} +
         for evidence in hardened-scan-metadata.txt \
           backend.syft.json backend-hardened-grype.json \
           frontend.syft.json frontend-hardened-grype.json \
