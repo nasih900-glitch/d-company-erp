@@ -3994,7 +3994,7 @@ REVIEWED_CODE30_4_BUILD88_SHA256 = {
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/theme/Theme.kt': '6f75f8666b5a1df0cd9a8e3a32351d7acdb25e65ef68db15797d48ba4ee6f3ec',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/theme/WorkspaceGlass.kt': '9f4db6fecd5e33adae2a7584c2f0134c9eb01b41d1408a37da8acad5eeb72fa6',
     'android-native/app/src/main/res/drawable-nodpi/station_ps5_brand.png': '3a1f2713ca8b50310bc3a45112f462ca72c9594d99083a4b602e755b30f4b614',
-    'android-native/app/src/test/java/cloud/dcompany/erp/AndroidReleaseIdentityTest.kt': 'e2718b3fcd69147951c8c1facd1410d46a97fe4101b7c8daa97bb38e72a2f893',
+    'android-native/app/src/test/java/cloud/dcompany/erp/AndroidReleaseIdentityTest.kt': 'c40746e22aeca01ecb7e3e4fa6100fec971560e013d28e6a657122d4108b23ff',
     'android-native/app/src/test/java/cloud/dcompany/erp/core/handover/OperationDispatchTest.kt': '9143fd44725ad977a2dbd9d5c4cbe00d535f79180fe5a75a80cc431681b67dd6',
     'android-native/app/src/test/java/cloud/dcompany/erp/core/remote/RemoteEnrollmentTransportTest.kt': '09add5ea94b352a241db83f3f487087d6b8448bfb07f2ae7c37cb02e57bc45b8',
     'android-native/app/src/test/java/cloud/dcompany/erp/ui/AndroidPerformanceOwnershipContractTest.kt': '069e26132d514314e92588abf38bae61cf291533585a3de5ef11e5a007a2ccbe',
