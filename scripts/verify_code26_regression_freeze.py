@@ -4038,6 +4038,7 @@ REVIEWED_CODE30_4_BUILD87_SHA256 = {
     'tests/test_offer_preflight.py': 'f7ba9f3cb6b665e4563c5d862fd8cc55d5f1020c05836c997a45ae80106424cb',
     'tests/test_unreviewed_build72_hold.py': 'bae6f5928fafadb9f9e3d1530ae2c13f1dcd16128fb24c7a4593e3399181bb38',
     'tests/test_verified_pip_bootstrap.py': 'ab6d059491177b5904f87488b37e5b9643695d1c7b62b743328887422e119de4',
+    'tests/verify_production_installer_lock_metadata.py': '29931773f25340a9194df9d7df007f941427d9bab34d376bf083df60e5825411',
 }
 
 REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(

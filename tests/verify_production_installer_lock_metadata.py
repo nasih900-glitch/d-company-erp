@@ -82,7 +82,7 @@ def _assert_valid_metadata_reaches_successor_hold(work_directory: Path, content:
 
     assert result.returncode == 1, result
     assert "Production lock descriptor failed" not in result.stderr
-    assert "Build72 production admission is closed" in result.stderr, result
+    assert "Build87 production admission is closed" in result.stderr, result
     assert not (work_directory / "git-trace").exists()
     assert not (work_directory / "mutation-trace").exists()
     assert lock.read_bytes() == content
@@ -164,6 +164,7 @@ def _assert_successor_cannot_enter_mutating_bootstrap(temporary_root: Path) -> N
         ("--legacy-code16-revision", "2ac3fc88e4ce14d0f05d049b443a6a09c387a78a"),
         ("--build55-acceptance-credential-file", "/tmp/not-an-admission"),
         ("--build66-acceptance-credential-file", "/tmp/not-an-admission"),
+        ("--build72-upgrade-evidence", "/tmp/historical-not-an-admission"),
     )
     for index, flags in enumerate(options):
         work = temporary_root / f"closed-{index}"
@@ -182,7 +183,7 @@ def _assert_successor_cannot_enter_mutating_bootstrap(temporary_root: Path) -> N
             },
         )
         assert result.returncode == 1, result
-        assert "Build72 production admission is closed" in result.stderr, result
+        assert "Build87 production admission is closed" in result.stderr, result
         assert not (work / "git-trace").exists()
         assert not (work / "mutation-trace").exists()
         assert ((work / ".env").read_bytes() if (work / ".env").exists() else None) == before
@@ -198,10 +199,10 @@ def _assert_successor_cannot_enter_mutating_bootstrap(temporary_root: Path) -> N
     copied.write_bytes(INSTALLER.read_bytes())
     (source / ".env.production.example").write_text("APP_VERSION=3.1.64\n")
     result = _run_installer_with_lock_fd(
-        work, None, installer=copied, extra_environment={"LOCK_GIT_VERSION": "3.1.79"}
+        work, None, installer=copied, extra_environment={"LOCK_GIT_VERSION": "3.1.80"}
     )
     assert result.returncode == 1, result
-    assert "repository selects the unreviewed successor" in result.stderr, result
+    assert "Build87 production admission is closed" in result.stderr, result
     assert (work / "git-trace").read_text() == "show HEAD:.env.production.example\n"
     assert not (work / "mutation-trace").exists()
 
