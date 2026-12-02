@@ -109,35 +109,37 @@ fi
 WORK_ROOT_ID=$(stat -Lc '%d:%i:%u:%g:%a:%F' "$WORK_ROOT")
 
 ORIGINAL_BACKPORT_CONTEXT=${DCOMPANY_OPENSSL_BACKPORT_CONTEXT:-}
-if [ -z "$ORIGINAL_BACKPORT_CONTEXT" ] || [ ! -d "$ORIGINAL_BACKPORT_CONTEXT" ] || \
-   [ -L "$ORIGINAL_BACKPORT_CONTEXT" ] || \
-   [ "$(canonical_path "$ORIGINAL_BACKPORT_CONTEXT")" != "$ORIGINAL_BACKPORT_CONTEXT" ] || \
-   [ "$(stat -Lc '%u:%g:%a:%F' "$ORIGINAL_BACKPORT_CONTEXT")" != "0:0:700:directory" ] || \
-   [ -n "$(find "$ORIGINAL_BACKPORT_CONTEXT" -type l -print -quit)" ]; then
-  echo "OpenSSL backport scanner context must be canonical, root-private, and link-free." >&2
-  exit 1
+if [ -n "$ORIGINAL_BACKPORT_CONTEXT" ]; then
+  if [ ! -d "$ORIGINAL_BACKPORT_CONTEXT" ] || \
+     [ -L "$ORIGINAL_BACKPORT_CONTEXT" ] || \
+     [ "$(canonical_path "$ORIGINAL_BACKPORT_CONTEXT")" != "$ORIGINAL_BACKPORT_CONTEXT" ] || \
+     [ "$(stat -Lc '%u:%g:%a:%F' "$ORIGINAL_BACKPORT_CONTEXT")" != "0:0:700:directory" ] || \
+     [ -n "$(find "$ORIGINAL_BACKPORT_CONTEXT" -type l -print -quit)" ]; then
+    echo "OpenSSL backport scanner context must be canonical, root-private, and link-free." >&2
+    exit 1
+  fi
+  BACKPORT_SCAN_CONTEXT="$WORK_ROOT/openssl-backport-context"
+  mkdir "$BACKPORT_SCAN_CONTEXT" "$BACKPORT_SCAN_CONTEXT/keys" \
+    "$BACKPORT_SCAN_CONTEXT/repository" "$BACKPORT_SCAN_CONTEXT/repository/x86_64"
+  for backport_file in provenance.json patches.sha256 openssl-signature.status; do
+    install -o "$SCANNER_UID" -g "$SCANNER_GID" -m 0400 \
+      "$ORIGINAL_BACKPORT_CONTEXT/$backport_file" "$BACKPORT_SCAN_CONTEXT/$backport_file"
+  done
+  backport_keys=("$ORIGINAL_BACKPORT_CONTEXT"/keys/*.rsa.pub)
+  [ "${#backport_keys[@]}" -eq 1 ]
+  install -o "$SCANNER_UID" -g "$SCANNER_GID" -m 0400 "${backport_keys[0]}" \
+    "$BACKPORT_SCAN_CONTEXT/keys/$(basename "${backport_keys[0]}")"
+  for backport_file in APKINDEX.tar.gz \
+      libcrypto3-3.5.9_p20261123-r0.apk libssl3-3.5.9_p20261123-r0.apk; do
+    install -o "$SCANNER_UID" -g "$SCANNER_GID" -m 0400 \
+      "$ORIGINAL_BACKPORT_CONTEXT/repository/x86_64/$backport_file" \
+      "$BACKPORT_SCAN_CONTEXT/repository/x86_64/$backport_file"
+  done
+  chown -R "$SCANNER_UID:$SCANNER_GID" "$BACKPORT_SCAN_CONTEXT"
+  find "$BACKPORT_SCAN_CONTEXT" -type d -exec chmod 0500 {} +
+  BACKPORT_SCAN_CONTEXT_ID=$(stat -Lc '%d:%i:%u:%g:%a:%F' "$BACKPORT_SCAN_CONTEXT")
+  python3 "$VENDOR_OPENSSL_ASSESSOR" --validate-custom-export "$ORIGINAL_BACKPORT_CONTEXT" >> "$METADATA"
 fi
-BACKPORT_SCAN_CONTEXT="$WORK_ROOT/openssl-backport-context"
-mkdir "$BACKPORT_SCAN_CONTEXT" "$BACKPORT_SCAN_CONTEXT/keys" \
-  "$BACKPORT_SCAN_CONTEXT/repository" "$BACKPORT_SCAN_CONTEXT/repository/x86_64"
-for backport_file in provenance.json patches.sha256 openssl-signature.status; do
-  install -o "$SCANNER_UID" -g "$SCANNER_GID" -m 0400 \
-    "$ORIGINAL_BACKPORT_CONTEXT/$backport_file" "$BACKPORT_SCAN_CONTEXT/$backport_file"
-done
-backport_keys=("$ORIGINAL_BACKPORT_CONTEXT"/keys/*.rsa.pub)
-[ "${#backport_keys[@]}" -eq 1 ]
-install -o "$SCANNER_UID" -g "$SCANNER_GID" -m 0400 "${backport_keys[0]}" \
-  "$BACKPORT_SCAN_CONTEXT/keys/$(basename "${backport_keys[0]}")"
-for backport_file in APKINDEX.tar.gz \
-    libcrypto3-3.5.9_p20261123-r0.apk libssl3-3.5.9_p20261123-r0.apk; do
-  install -o "$SCANNER_UID" -g "$SCANNER_GID" -m 0400 \
-    "$ORIGINAL_BACKPORT_CONTEXT/repository/x86_64/$backport_file" \
-    "$BACKPORT_SCAN_CONTEXT/repository/x86_64/$backport_file"
-done
-chown -R "$SCANNER_UID:$SCANNER_GID" "$BACKPORT_SCAN_CONTEXT"
-find "$BACKPORT_SCAN_CONTEXT" -type d -exec chmod 0500 {} +
-BACKPORT_SCAN_CONTEXT_ID=$(stat -Lc '%d:%i:%u:%g:%a:%F' "$BACKPORT_SCAN_CONTEXT")
-python3 "$VENDOR_OPENSSL_ASSESSOR" --validate-custom-export "$ORIGINAL_BACKPORT_CONTEXT" >> "$METADATA"
 
 declare -a SERVICES=()
 declare -a IMAGE_REFS=()
@@ -692,6 +694,10 @@ PY
   vendor_vex=""
   if [ "$scanner_status" -eq 2 ] && \
      python3 "$VENDOR_OPENSSL_ASSESSOR" --custom-has-findings "$service" "$grype_report" "$image_ref" "$config_image_id"; then
+    if [ -z "$ORIGINAL_BACKPORT_CONTEXT" ]; then
+      echo "The detected custom OpenSSL packages require their signed build evidence." >&2
+      exit 1
+    fi
     vendor_raw="$EVIDENCE_ROOT/$service-grype-vendor-unfiltered.json"
     if [ -e "$vendor_raw" ] || [ -L "$vendor_raw" ]; then
       echo "Original backport scan already exists." >&2; exit 1
@@ -937,12 +943,14 @@ PY
     >> "$METADATA"
 done
 
-if [ "$(stat -Lc '%d:%i:%u:%g:%a:%F' "$BACKPORT_SCAN_CONTEXT")" != "$BACKPORT_SCAN_CONTEXT_ID" ] || \
-   [ "$(dirname "$BACKPORT_SCAN_CONTEXT")" != "$WORK_ROOT" ]; then
-  echo "Backport scanner context identity changed; refusing cleanup." >&2
-  exit 1
+if [ -n "$ORIGINAL_BACKPORT_CONTEXT" ]; then
+  if [ "$(stat -Lc '%d:%i:%u:%g:%a:%F' "$BACKPORT_SCAN_CONTEXT")" != "$BACKPORT_SCAN_CONTEXT_ID" ] || \
+     [ "$(dirname "$BACKPORT_SCAN_CONTEXT")" != "$WORK_ROOT" ]; then
+    echo "Backport scanner context identity changed; refusing cleanup." >&2
+    exit 1
+  fi
+  rm -rf "$BACKPORT_SCAN_CONTEXT"
 fi
-rm -rf "$BACKPORT_SCAN_CONTEXT"
 
 stop_cache_monitor
 printf 'scanner_cache_sampled_max_bytes=%s\nscanner_cache_final_bytes=%s\n' \

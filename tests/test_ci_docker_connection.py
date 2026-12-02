@@ -497,7 +497,6 @@ def test_vendor_fixed_evidence_is_retained_and_selected_only_after_its_hash_chec
     assert 'openssl_vendor=("--openssl-vendor-fixed=$service_vex")' in action
     assert '[ ! -e "$vex" ] && [ ! -L "$vex" ]' in action
     assert '[ "$service" = caddy ] || [ "$service" = frontend ] || [ "$service" = postgres ]' in action
-    assert '"DCOMPANY_OPENSSL_BACKPORT_CONTEXT=$backport_scanner_context"' in action
-    assert 'openssl-backport-export' in action
+    assert "DCOMPANY_OPENSSL_BACKPORT_CONTEXT" not in action
     assert '"$archive" "$evidence_dir/$package-3.5.9-r1.apk"' in action
     assert 'sudo rmdir "$scanner_evidence/openssl-vendor-apks"' in action

@@ -28,7 +28,7 @@ RELEASE_VERSION = "3.1.79"
 RELEASE_BUILD = 86
 RELEASE_SCHEMA = "0105"
 CANDIDATE_SERVICES = ("postgres", "backend", "frontend", "caddy")
-RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 87: "3.1.80"}
+RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 88: "3.1.81"}
 BUILD86_REVISION = "88f6c94c10065206c7433bf42b90b84fe254ca1e"
 
 
@@ -43,7 +43,7 @@ def inputs(path: Path, revision: str, digest: str | None, *, build: int = RELEAS
         "schema_version", "candidate_revision", "tablet_installation_id", "owner_credential_file",
         "candidate_source_archive_sha256", "reviewed_prior_fleet", "reviewed_prior_fleet_sha256",
     }
-    if build == 87:
+    if build == 88:
         fields.add("predecessor_receipt_sha256")
         fixed_sha(record["predecessor_receipt_sha256"], "accepted Build 86 receipt checksum")
     else:
@@ -53,7 +53,7 @@ def inputs(path: Path, revision: str, digest: str | None, *, build: int = RELEAS
     require(type(record["schema_version"]) is int and record["schema_version"] == 1
             and record["candidate_revision"] == revision, "upgrade evidence is for another source revision")
     require(READY["canonical_uuid"](record["tablet_installation_id"]), "invalid selected tablet")
-    paths = ("reviewed_prior_fleet", "owner_credential_file") if build == 87 else (
+    paths = ("reviewed_prior_fleet", "owner_credential_file") if build == 88 else (
         "reviewed_runtime", "reviewed_prior_fleet", "owner_credential_file",
     )
     for key in paths:
@@ -361,7 +361,7 @@ def successor_predecessor(args, record: dict) -> dict:
     require(digest == record["predecessor_receipt_sha256"] and receipt["project"] == args.project
             and args.source_revision == BUILD86_REVISION
             and args.source_archive_sha256 == receipt["source_archive_sha256"],
-            "Build 87 requires the accepted Build 86 receipt, project and source archive")
+            "Build 88 requires the accepted Build 86 receipt, project and source archive")
     return receipt
 
 
@@ -385,7 +385,7 @@ def verify_successor_capture(current: dict, record: dict, reviewed: dict) -> Non
 
 def observe(args, record: dict) -> dict:
     require(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", args.project), "invalid production Compose project")
-    is_successor = getattr(args, "build", RELEASE_BUILD) == 87
+    is_successor = getattr(args, "build", RELEASE_BUILD) == 88
     reviewed = successor_predecessor(args, record) if is_successor else checked_document(
         record["reviewed_runtime"], record["reviewed_runtime_sha256"],
     )
@@ -482,7 +482,7 @@ def main():
             return
         require(args.manifest_sha256 is not None, "reviewed manifest digest is required")
         if args.phase == "deployment-receipt":
-            reviewed = successor_predecessor(args, record) if args.build == 87 else checked_document(
+            reviewed = successor_predecessor(args, record) if args.build == 88 else checked_document(
                 record["reviewed_runtime"], record["reviewed_runtime_sha256"],
             )
             write_deployment_receipt(args, reviewed)
@@ -497,7 +497,7 @@ def main():
         print(json.dumps(observe(args, record), sort_keys=True))
     except (OSError, KeyError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
         reason = str(error) if type(error) is ValueError else "malformed, unavailable or ambiguous evidence"
-        release = "Build 87" if args.build == 87 else "Build 72"
+        release = "Build 88" if args.build == 88 else "Build 72"
         parser.exit(1, f"{release} upgrade runtime refused: {reason}.\n")
 
 

@@ -81,9 +81,9 @@ def test_either_executing_or_repository_successor_source_closes_admission(tmp_pa
 
 @pytest.mark.parametrize(
     ("script_version", "repo_version", "reads_repository"),
-    [("3.1.80", "3.1.80", False), ("3.1.80", "3.1.79", False), ("3.1.79", "3.1.80", True)],
+    [("3.1.81", "3.1.81", False), ("3.1.81", "3.1.79", False), ("3.1.79", "3.1.81", True)],
 )
-def test_build87_source_cannot_enter_generic_installer_with_redis_recreation_hold(
+def test_build88_source_cannot_enter_generic_installer_with_redis_recreation_hold(
     tmp_path, script_version, repo_version, reads_repository,
 ):
     result, trace = _run(
@@ -92,7 +92,7 @@ def test_build87_source_cannot_enter_generic_installer_with_redis_recreation_hol
         environment={"MAINTENANCE_CONFIRMED": "true", "BUILD72_UPGRADE_EVIDENCE": "/historical/evidence.json"},
     )
     assert result.returncode == 1
-    assert "Build87 production admission is closed" in result.stderr
+    assert "Build88 production admission is closed" in result.stderr
     assert "Redis recreation hold" in result.stderr
     assert "preflight passed" not in result.stdout
     if reads_repository:
@@ -102,10 +102,10 @@ def test_build87_source_cannot_enter_generic_installer_with_redis_recreation_hol
 
 
 @pytest.mark.parametrize("existing_env, confirmed, expected", [(True, True, 0), (False, True, 1), (True, False, 1)])
-def test_build87_selects_the_guarded_existing_upgrade(tmp_path, existing_env, confirmed, expected):
-    result, _ = _run(tmp_path, "3.1.80", "3.1.80", existing_env=existing_env, environment={
+def test_build88_selects_the_guarded_existing_upgrade(tmp_path, existing_env, confirmed, expected):
+    result, _ = _run(tmp_path, "3.1.81", "3.1.81", existing_env=existing_env, environment={
         "MAINTENANCE_CONFIRMED": "true" if confirmed else "false",
-        "BUILD87_UPGRADE_EVIDENCE": "/reviewed/build87.json",
+        "BUILD88_UPGRADE_EVIDENCE": "/reviewed/build88.json",
     })
     assert result.returncode == expected, result.stderr
 

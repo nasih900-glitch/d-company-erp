@@ -175,18 +175,6 @@ runs:
         chmod 700 "$scanner_evidence"
         mkdir "$scanner_work"
         chmod 700 "$scanner_work"
-        source_backport_context=${DCOMPANY_OPENSSL_BACKPORT_CONTEXT:?}
-        source_backport_context=$(realpath "$source_backport_context")
-        case "$source_backport_context" in "$RUNNER_TEMP"/*) ;; *)
-          echo "OpenSSL backport export is outside the trusted runner temp root." >&2; exit 1 ;;
-        esac
-        [ -d "$source_backport_context" ] && [ ! -L "$source_backport_context" ]
-        [ -z "$(find "$source_backport_context" -type l -print -quit)" ]
-        backport_scanner_context="$scanner_evidence/openssl-backport-export"
-        mkdir "$backport_scanner_context"
-        cp -R "$source_backport_context/." "$backport_scanner_context/"
-        find "$backport_scanner_context" -type d -exec chmod 700 {} +
-        find "$backport_scanner_context" -type f -exec chmod 600 {} +
         metadata="$scanner_evidence/hardened-scan-metadata.txt"
         printf 'source_git_sha=%s\nscanned_at_utc=%s\n' \
           "$SOURCE_GIT_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$metadata"
@@ -230,7 +218,6 @@ runs:
         sudo /usr/bin/env -i \
           "PATH=$docker_cli_dir:/usr/sbin:/usr/bin:/sbin:/bin" \
           "DOCKER_HOST=$EXPECTED_DOCKER_HOST" \
-          "DCOMPANY_OPENSSL_BACKPORT_CONTEXT=$backport_scanner_context" \
           HOME=/root LC_ALL=C \
           /bin/bash "$scanner_tool" \
             "$scanner_work" "$metadata" "$syft_image" "$grype_image" \
@@ -310,7 +297,6 @@ runs:
               "$archive" "$evidence_dir/$package-3.5.9-r1.apk"
           fi
         done
-        sudo cp -R "$backport_scanner_context" "$evidence_dir/openssl-backport-export"
         sudo chown -R "$runner_uid:$runner_gid" "$evidence_dir/openssl-backport-export"
         sudo find "$evidence_dir/openssl-backport-export" -type d -exec chmod 0700 {} +
         sudo find "$evidence_dir/openssl-backport-export" -type f -exec chmod 0600 {} +
@@ -391,7 +377,6 @@ runs:
             "$scanner_evidence/openssl-vendor-apks/libssl3-3.5.9-r1.apk"
           sudo rmdir "$scanner_evidence/openssl-vendor-apks"
         fi
-        sudo rm -rf "$backport_scanner_context"
         sudo rmdir "$scanner_work"
         sudo rmdir "$scanner_evidence"
 

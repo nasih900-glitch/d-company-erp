@@ -33,8 +33,8 @@ LABEL org.opencontainers.image.title="D Company ERP Web" \
       com.dcompany.zlib.version="1.4-r0" \
       com.dcompany.zlib.provenance="signed-alpine-apk" \
       com.dcompany.zlib.apk-port.commit="bdf501c870a92a05c097857401f69c48c4810384" \
-      com.dcompany.openssl.version="3.5.9_p20261123-r0" \
-      com.dcompany.openssl.provenance="signed-local-backport-apks"
+      com.dcompany.openssl.version="3.5.10-r0" \
+      com.dcompany.openssl.provenance="signed-alpine-apks"
 COPY --from=zlib-probe-builder /tmp/dcompany-caddy-zlib-probe /usr/local/bin/dcompany-caddy-zlib-probe
 COPY infra/docker/caddy-zlib/verify-official-zlib.sh /usr/local/bin/verify-caddy-zlib
 
@@ -51,8 +51,8 @@ RUN set -eux; \
 RUN set -eux; \
     apk add --no-cache --upgrade \
       'zlib=1.4-r0' \
-      'libcrypto3=3.5.9-r1' \
-      'libssl3=3.5.9-r1' \
+      'libcrypto3=3.5.10-r0' \
+      'libssl3=3.5.10-r0' \
       'pcre2=10.49-r0'; \
     test "$(apk --print-arch)" = 'x86_64'; \
     printf '%s\n' 'e09fa32f0a0eab2b879ccbbc4d0e4fb9751486eedda75e35fac65802cc9faa266425edf83e261137a2f4d16281ce2c1a5f4502930fe75154723da014214f0655  /etc/apk/keys/nginx_signing.rsa.pub' | sha512sum -c -; \
@@ -61,20 +61,16 @@ RUN set -eux; \
     apk add --no-cache --no-network --upgrade --repositories-file /dev/null /tmp/dcompany-nginx-1.31.8-r1.apk; \
     rm /tmp/dcompany-nginx-1.31.8-r1.apk; \
     installed_packages="$(apk info -v)"; \
-    printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.9-r1'; \
-    printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.9-r1'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.10-r0'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.10-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'pcre2-10.49-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'nginx-1.31.8-r1'; \
     test "$NGINX_VERSION" = '1.31.8'; \
     apk info -e zlib; \
     apk info -v | grep -Fx 'zlib-1.4-r0'
-RUN --mount=type=bind,from=openssl_backport,source=/,target=/tmp/openssl-backport,ro \
-    --mount=type=bind,source=infra/docker/openssl/install-backport.sh,target=/tmp/install-openssl-backport.sh,ro \
-    sh /tmp/install-openssl-backport.sh frontend /tmp/openssl-backport
 RUN set -eux; \
-    apk info -e 'libcrypto3=3.5.9_p20261123-r0'; \
-    apk info -e 'libssl3=3.5.9_p20261123-r0'; \
-    test -s /etc/dcompany/openssl-backport/provenance.json; \
+    apk info -e 'libcrypto3=3.5.10-r0'; \
+    apk info -e 'libssl3=3.5.10-r0'; \
     nginx_version="$(nginx -v 2>&1)"; \
     test "$nginx_version" = 'nginx version: nginx/1.31.8'
 RUN --mount=type=bind,source=infra/docker/install-pinned-musl-utils.sh,target=/tmp/install-pinned-musl-utils.sh,ro \

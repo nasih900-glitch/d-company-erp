@@ -9,7 +9,7 @@ RUN cc -O2 -Wall -Wextra -Werror /tmp/zlib-runtime-probe.c -ldl -o /tmp/dcompany
 # Backport the upstream CVE-2026-119170 fix to the official CPython ABI.
 FROM python:3.14.10-alpine3.24@sha256:eb2c62658b8d51bff0acc408504b76521d02030de56a8a3c1e830083e89b89d2 AS hashlib-backport
 RUN apk add --no-cache 'gcc=15.2.0-r5' 'musl-dev=1.2.6-r3' 'binutils=2.45.1-r1' \
-      'openssl-dev=3.5.9-r1' 'patch=2.8.1-r0'
+      'openssl-dev=3.5.10-r0' 'patch=2.8.1-r0'
 WORKDIR /tmp/cpython
 COPY infra/docker/cpython/cpython-7d9da920.patch .
 COPY infra/docker/cpython/build-hashlib-backport.py .
@@ -21,20 +21,20 @@ FROM python:3.14.10-alpine3.24@sha256:eb2c62658b8d51bff0acc408504b76521d02030de5
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 COPY infra/scripts/bootstrap-verified-pip.py /tmp/bootstrap-verified-pip.py
 RUN apk add --no-cache --upgrade \
-      'libcrypto3=3.5.9-r1' \
-      'libssl3=3.5.9-r1' \
+      'libcrypto3=3.5.10-r0' \
+      'libssl3=3.5.10-r0' \
       'libuuid=2.42.3-r1' \
       'ca-certificates=20261020-r0' \
       'ca-certificates-bundle=20261020-r0' \
     && installed_packages="$(apk info -v)" \
-    && printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.9-r1' \
-    && printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.9-r1' \
+    && printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.10-r0' \
+    && printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.10-r0' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'libuuid-2.42.3-r1' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'ca-certificates-20261020-r0' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'ca-certificates-bundle-20261020-r0' \
     && update-ca-certificates \
     && python -I -B /tmp/bootstrap-verified-pip.py --verify-system-ca \
-    && python -c 'import ssl; assert ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 9, 0), (ssl.OPENSSL_VERSION_INFO, ssl.OPENSSL_VERSION)'
+    && python -c 'import ssl; assert ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 10, 0), (ssl.OPENSSL_VERSION_INFO, ssl.OPENSSL_VERSION)'
 WORKDIR /app
 COPY backend/requirements.lock .
 RUN python -I -B /tmp/bootstrap-verified-pip.py && rm /tmp/bootstrap-verified-pip.py
@@ -51,8 +51,8 @@ LABEL org.opencontainers.image.title="D Company ERP Backend" \
       com.dcompany.zlib.version="1.4-r0" \
       com.dcompany.zlib.provenance="signed-alpine-apk" \
       com.dcompany.zlib.apk-port.commit="bdf501c870a92a05c097857401f69c48c4810384" \
-      com.dcompany.openssl.version="3.5.9_p20261123-r0" \
-      com.dcompany.openssl.provenance="signed-local-backport-apks"
+      com.dcompany.openssl.version="3.5.10-r0" \
+      com.dcompany.openssl.provenance="signed-alpine-apks"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY infra/scripts/bootstrap-verified-pip.py /tmp/bootstrap-verified-pip.py
 COPY --from=zlib-probe-builder /tmp/dcompany-caddy-zlib-probe /usr/local/bin/dcompany-caddy-zlib-probe
@@ -70,14 +70,14 @@ RUN set -eux; \
 
 RUN apk add --no-cache --upgrade \
       'zlib=1.4-r0' \
-      'libcrypto3=3.5.9-r1' \
-      'libssl3=3.5.9-r1' \
+      'libcrypto3=3.5.10-r0' \
+      'libssl3=3.5.10-r0' \
       'libuuid=2.42.3-r1' \
       'ca-certificates=20261020-r0' \
       'ca-certificates-bundle=20261020-r0' \
     && installed_packages="$(apk info -v)" \
-    && printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.9-r1' \
-    && printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.9-r1' \
+    && printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.10-r0' \
+    && printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.10-r0' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'libuuid-2.42.3-r1' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'ca-certificates-20261020-r0' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'ca-certificates-bundle-20261020-r0' \
@@ -85,16 +85,12 @@ RUN apk add --no-cache --upgrade \
     && printf '%s\n' "$installed_packages" | grep -Fx 'zlib-1.4-r0' \
     && addgroup -S -g 1001 erp \
     && adduser -S -D -u 1001 -G erp -h /home/erp erp
-RUN --mount=type=bind,from=openssl_backport,source=/,target=/tmp/openssl-backport,ro \
-    --mount=type=bind,source=infra/docker/openssl/install-backport.sh,target=/tmp/install-openssl-backport.sh,ro \
-    sh /tmp/install-openssl-backport.sh backend /tmp/openssl-backport
 RUN set -eux; \
-    apk info -e 'libcrypto3=3.5.9_p20261123-r0'; \
-    apk info -e 'libssl3=3.5.9_p20261123-r0'; \
-    test -s /etc/dcompany/openssl-backport/provenance.json; \
+    apk info -e 'libcrypto3=3.5.10-r0'; \
+    apk info -e 'libssl3=3.5.10-r0'; \
     update-ca-certificates; \
     python -I -B /tmp/bootstrap-verified-pip.py --verify-system-ca; \
-    python -c 'import ssl; assert ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 9, 0), (ssl.OPENSSL_VERSION_INFO, ssl.OPENSSL_VERSION)'
+    python -c 'import ssl; assert ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 10, 0), (ssl.OPENSSL_VERSION_INFO, ssl.OPENSSL_VERSION)'
 RUN python -I -B /tmp/bootstrap-verified-pip.py && rm /tmp/bootstrap-verified-pip.py
 COPY infra/docker/prune-python-sqlite.sh /tmp/prune-python-sqlite.sh
 RUN sh /tmp/prune-python-sqlite.sh

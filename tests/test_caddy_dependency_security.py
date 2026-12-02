@@ -122,6 +122,23 @@ def _replace_once(source: str, old: str, new: str) -> str:
     return source.replace(old, new)
 
 
+def _with_alpine_openssl_3510(expected: str, service: str) -> str:
+    backport_mount = (
+        "RUN --mount=type=bind,from=openssl_backport,source=/,target=/tmp/openssl-backport,ro \\\n"
+        "    --mount=type=bind,source=infra/docker/openssl/install-backport.sh,"
+        "target=/tmp/install-openssl-backport.sh,ro \\\n"
+        f"    sh /tmp/install-openssl-backport.sh {service} /tmp/openssl-backport\n"
+    )
+    expected = _replace_once(expected, backport_mount + ("\n" if service in {"caddy", "postgres"} else ""), "")
+    expected = _replace_once(
+        expected, "    test -s /etc/dcompany/openssl-backport/provenance.json; \\\n", "",
+    )
+    return (expected.replace("3.5.9_p20261123-r0", "3.5.10-r0")
+            .replace("3.5.9-r1", "3.5.10-r0").replace("3.5.9-r0", "3.5.10-r0")
+            .replace("signed-local-backport-apks", "signed-alpine-apks")
+            .replace("(3, 5, 0, 9, 0)", "(3, 5, 0, 10, 0)"))
+
+
 def test_caddy_graph_applies_only_the_reviewed_go_security_closure() -> None:
     signed_go_mod = _replace_once(
         _file_at(CODE28_SCANNER_BASE, GO_MOD),
@@ -612,7 +629,7 @@ def test_caddy_build_contract_adds_only_reviewed_module_zlib_and_openssl_changes
         "    rm -f /tmp/verify-caddy-system-ca\n\n"
         "COPY --from=caddy-zlib-probe-builder",
     )
-    assert CADDY_DOCKERFILE.read_text(encoding="utf-8") == expected
+    assert CADDY_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'caddy')
 
 
 @pytest.mark.parametrize("service", ("backend", "frontend", "caddy", "postgres"))
@@ -930,7 +947,7 @@ def test_postgres_runtime_changes_only_reviewed_security_corrections() -> None:
         "    test -s /etc/dcompany/openssl-backport/provenance.json; \\\n"
         "    test \"$(postgres --version)\" = 'postgres (PostgreSQL) 16.16'\n",
     )
-    assert POSTGRES_DOCKERFILE.read_text(encoding="utf-8") == expected
+    assert POSTGRES_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'postgres')
 
 
 def test_postgres_compatibility_gate_binds_the_current_gosu_binary() -> None:
@@ -1096,7 +1113,7 @@ def test_backend_image_changes_only_reviewed_openssl_runtime_controls() -> None:
         "    python -I -B /tmp/bootstrap-verified-pip.py --verify-system-ca; \\\n"
         "    python -c 'import ssl; assert ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 9, 0), (ssl.OPENSSL_VERSION_INFO, ssl.OPENSSL_VERSION)'\n",
     )
-    assert BACKEND_DOCKERFILE.read_text(encoding="utf-8") == expected
+    assert BACKEND_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'backend')
 
 
 def test_backend_python_patch_version_is_exact_in_ci_and_release() -> None:
@@ -1112,9 +1129,9 @@ def test_backend_python_patch_version_is_exact_in_ci_and_release() -> None:
 @pytest.mark.parametrize(
     ("version_info", "accepted"),
     (
-        ((3, 5, 0, 9, 0), True),
+        ((3, 5, 0, 9, 0), False),
         ((3, 5, 0, 8, 0), False),
-        ((3, 5, 0, 10, 0), False),
+        ((3, 5, 0, 10, 0), True),
         ((3, 6, 0, 9, 0), False),
         ((3, 5, 9), False),
     ),
@@ -1261,7 +1278,7 @@ def test_frontend_image_changes_only_reviewed_security_controls() -> None:
         "    test \"$nginx_version\" = 'nginx version: nginx/1.31.8'\n"
         "RUN --mount=type=bind,source=infra/docker/install-pinned-musl-utils.sh",
     )
-    assert FRONTEND_DOCKERFILE.read_text(encoding="utf-8") == expected
+    assert FRONTEND_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'frontend')
 
 
 def test_redis_changes_only_reviewed_openssl_packages_before_zlib_overlay() -> None:
@@ -1376,39 +1393,15 @@ def test_caddy_binary_hash_is_coordinated_across_ci_and_release() -> None:
         )
         expected = _replace_once(expected,
             "postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685", NEW_IMAGE)
-        expected = _replace_once(
-            expected,
-            "          APP_VERSION=$(node -p \"require('./frontend/package.json').version\")\n"
-            "          docker buildx build --load --platform linux/amd64 --sbom=false \\\n",
-            "          APP_VERSION=$(node -p \"require('./frontend/package.json').version\")\n"
-            '          openssl_backport_root=$(mktemp -d "$RUNNER_TEMP/'
-            'openssl-backport-${{ matrix.store }}.XXXXXX")\n'
-            '          openssl_backport_context="$openssl_backport_root/artifact"\n'
-            '          test ! -e "$openssl_backport_context"\n'
-            "          docker buildx build --platform linux/amd64 --sbom=false \\\n"
-            '            --target artifact --output "type=local,dest=$openssl_backport_context" \\\n'
-            "            -f infra/docker/openssl/backport.Dockerfile .\n"
-            '          test -d "$openssl_backport_context" && test ! -L "$openssl_backport_context"\n'
-            '          test -f "$openssl_backport_context/provenance.json"\n'
-            '          test -d "$openssl_backport_context/keys"\n'
-            '          test -d "$openssl_backport_context/repository/x86_64"\n'
-            '          python3 infra/scripts/openssl-vendor-fixed.py '
-            '--validate-custom-export "$openssl_backport_context"\n'
-            "          printf 'DCOMPANY_OPENSSL_BACKPORT_CONTEXT=%s\\n' "
-            '\"$openssl_backport_context\" >> \"$GITHUB_ENV\"\n'
-            "          docker buildx build --load --platform linux/amd64 --sbom=false \\\n",
-        )
-        image_suffix = "ci" if workflow == CI_WORKFLOW else "release-gate"
-        for service in ("backend", "frontend", "caddy", "postgres"):
-            anchor = (
-                f"            ${{{{ matrix.provenance }}}} -f infra/docker/{service}.Dockerfile "
-                f"-t erp-{service}:{image_suffix} \\\n"
-            )
-            expected = _replace_once(
-                expected,
-                anchor,
-                anchor + '            --build-context openssl_backport="$openssl_backport_context" \\\n',
-            )
+        if workflow == RELEASE_WORKFLOW:
+            # Preserve the reviewed parallel release graph from the prior tag.
+            expected = _file_at("a06c75863067a526239551067f3f133df86a1b54", workflow)
+            start = expected.index("          openssl_backport_root=")
+            end = expected.index("          docker buildx build --load", start)
+            expected = expected[:start] + expected[end:]
+            anchor = '            --build-context openssl_backport="$openssl_backport_context" \\\n'
+            assert expected.count(anchor) == 4
+            expected = expected.replace(anchor, "")
         assert workflow.read_text(encoding="utf-8") == expected
 
     assert "go 1.26.9" in GO_MOD.read_text(encoding="utf-8")

@@ -2329,7 +2329,7 @@ class GamingBoardUiTest {
         compose.onNodeWithText("Dual").assertIsDisplayed()
         compose.onNodeWithContentDescription("Add player").assertIsDisplayed()
         compose.onNodeWithContentDescription("Search saved customers by name or phone")
-            .assertIsDisplayed()
+            .performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("gaming-start-action").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("single-30", submittedPackageId) }
     }

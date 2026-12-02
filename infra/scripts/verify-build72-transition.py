@@ -247,15 +247,15 @@ def main():
             command.add_argument(field)
     args = parser.parse_args()
     function, fields = commands[args.mode]
-    release = "Build 87" if args.same_schema_successor else "Build 72"
+    release = "Build 88" if args.same_schema_successor else "Build 72"
     if args.same_schema_successor:
         function = {
             "pre": verify_same_schema_before,
             "restore": verify_same_schema_restore,
             "fleet-equal": verify_same_schema_fleet,
             "post": verify_same_schema_after,
-            "image-override": lambda *values: image_override(*values, version="3.1.80"),
-            "compose": lambda *values: verify_compose(*values, version="3.1.80"),
+            "image-override": lambda *values: image_override(*values, version="3.1.81"),
+            "compose": lambda *values: verify_compose(*values, version="3.1.81"),
         }.get(args.mode, function)
     try:
         result = function(*(PREVIOUS["read"](getattr(args, field)) for field in fields))

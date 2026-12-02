@@ -1,4 +1,4 @@
-# Build 87 / 3.1.80 release candidate
+# Build 88 / 3.1.81 release candidate
 
 The candidate adds station-hours reporting and equipment service records
 backed by the ERP server. The station-hours report excludes paused time and
@@ -7,7 +7,7 @@ tablet layout, navigation and shift-readiness improvements. Room stays at
 58 and Alembic at 0105.
 
 Build 86 / 3.1.79 is the immutable production predecessor. Its tag, signed
-APK and guarded Build 71 transition evidence stay separate from Build 87.
+APK and guarded Build 71 transition evidence stay separate from Build 88.
 The existing offer process requires the APK, backend and web to share a
 verified release identity, so this candidate uses a coordinated release.
 
@@ -15,7 +15,7 @@ verified release identity, so this candidate uses a coordinated release.
 
 Review the final production Android, API and release changes. Record the
 exact successor source against the immutable Build 86 baseline and run
-`python scripts/run_offer_preflight.py --tag v3.1.80` on that clean checkout.
+`python scripts/run_offer_preflight.py --tag v3.1.81` on that clean checkout.
 Protected CI builds and signs the direct APK from the reviewed tag. Use the
 APK and manifest from the same run and check them against the independently
 trusted signing certificate.
@@ -26,11 +26,11 @@ Rehearse the exact signed in-place upgrade from the tablet's installed
 predecessor on isolated test data with saved offline work. Verify upgrade,
 launch and replay without clearing local data. Confirm Build 86 clients can
 still run normal workflows against the candidate runtime before installing
-Build 87.
+Build 88.
 
 The Build 86 deployment retained the live Redis service under a recreation
-hold. Build 87 uses the guarded existing-install path with
-`--maintenance-confirmed --build87-upgrade-evidence /absolute/private/manifest.json`.
+hold. Build 88 uses the guarded existing-install path with
+`--maintenance-confirmed --build88-upgrade-evidence /absolute/private/manifest.json`.
 It keeps Redis running and uses Alembic 0105 on both sides of the cutover.
 Rehearse the guarded transition and backup restore in isolation before using it
 in production.
