@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -1109,11 +1110,13 @@ internal fun OpenShiftForm(
     onOpenShift: (Long) -> Unit,
     offlineGamingSupported: Boolean = false,
     startWorkName: String? = null,
+    openingFloatDraft: MutableState<String>? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val submitFocusRequester = remember { FocusRequester() }
-    var float by remember { mutableStateOf("") }
+    val floatDraft: MutableState<String> = openingFloatDraft ?: remember { mutableStateOf("") }
+    val float = floatDraft.value
     val parsedFloat = remember(float) { parseRupeesToMinor(float) }
     val floatMinor = parsedFloat ?: 0L
     val validFloat = float.isBlank() || parsedFloat != null
@@ -1164,7 +1167,7 @@ internal fun OpenShiftForm(
             }
             TouchMoneyEntry(
                 value = float,
-                onValueChange = { float = it },
+                onValueChange = { floatDraft.value = it },
                 label = "Opening float",
                 enabled = canOpen && !busy && !blockedByRejectedShift,
                 presetsMinor = listOf(0L, 50_000L, 100_000L),

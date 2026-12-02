@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -31,6 +32,7 @@ internal fun InlineShiftOpeningWorkspace(
     access: ShiftAccess,
     onReturn: () -> Unit,
     vm: ShiftViewModel = sharedShiftViewModel(),
+    openingFloatDraft: MutableState<String>? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val start by vm.startWorkState.collectAsStateWithLifecycle()
@@ -46,6 +48,7 @@ internal fun InlineShiftOpeningWorkspace(
         onReturn = onReturn,
         onRetryRejected = vm::retryRejectedOpen,
         onVerifyRejected = vm::verifyAndClearRejectedOpen,
+        openingFloatDraft = openingFloatDraft,
     )
 }
 
@@ -76,6 +79,7 @@ internal fun InlineShiftOpeningContent(
     onVerifyRejected: () -> Unit = {},
     startBlocked: Boolean = false,
     startWorkName: String? = null,
+    openingFloatDraft: MutableState<String>? = null,
 ) {
     val heading = remember { BringIntoViewRequester() }
     LaunchedEffect(Unit) { heading.bringIntoView() }
@@ -110,7 +114,8 @@ internal fun InlineShiftOpeningContent(
                 }
                 OpenShiftForm(online = state.online, busy = state.busy, canOpen = access.canOpen,
                     blockedByRejectedShift = state.rejectedShift != null || startBlocked,
-                    onOpenShift = onOpen, offlineGamingSupported = state.offlineGamingSupported, startWorkName = startWorkName)
+                    onOpenShift = onOpen, offlineGamingSupported = state.offlineGamingSupported,
+                    startWorkName = startWorkName, openingFloatDraft = openingFloatDraft)
             }
         } else if ((state.open.server == null && state.open.local?.serverShiftId == null) || state.syncing) {
             TextButton(

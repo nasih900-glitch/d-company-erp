@@ -245,6 +245,7 @@ CODE30_4_BUILD83_BASE = "d1bf955cdea25726af2a6996fd1a331aea8c868d"
 CODE30_4_BUILD84_BASE = "405407452507930bac0e4eb8021fe0ec8eb09ae6"
 CODE30_4_BUILD85_BASE = "4f46b55f214b064e5059a6a41cff4019cd4791a8"
 CODE30_4_BUILD86_BASE = "88f6c94c10065206c7433bf42b90b84fe254ca1e"
+CODE30_4_BUILD88_BASE = "636b4052b1bc098b6908ad365a4d3510bc8b23a4"
 CODE30_4_BUILD80_BASE = "66317203a6db380962824393293e21d4d59ed6a1"
 CODE30_4_BUILD79_BASE = "9cecce5b035d0341ad390d9818a9f8162edce2d6"
 CODE30_4_BUILD78_BASE = "91fd778cb56c1867eaca2eb6a4713607c92e36c8"
@@ -4062,6 +4063,44 @@ REVIEWED_CODE30_4_BUILD88_SHA256 = {
     'tests/verify_production_installer_lock_metadata.py': '70379f0086d2cfc50d5fe98f5ec32fab418ec1c8db6a46a8753db35b48bed7d9',
 }
 
+
+REVIEWED_CODE30_4_BUILD89_SHA256 = {
+    '.env.production.example': 'e6cf0125ba18bd8b92b6b0182513bac446c711c2b50174a81209635cfdc0e271',
+    'PROJECT_STATE.md': 'c3197c66e1e668737fabdf80b060a2e3385410a06a069ff677fbfc443a274a09',
+    'README.md': '3bd89d97948936cceb025f083b1369312d63f00b1f7e8b898b95e01ed3e438af',
+    'android-native/app/build.gradle.kts': '3caa1c419ce10ab34a467392244abad09fd3af195970e0e93aa2a5f946f104eb',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingInlineShiftWorkspaceUiTest.kt': '32c41133e6c908cba043ed0f6a42ee003a7ca408ea400be9a117eee050e9ed1f',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingScreen.kt': 'a7d98a2bd9ba117d5ace0747cd491ea334d6c7652bd3eb504298da38f7707003',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/shift/InlineShiftOpeningWorkspace.kt': '4078d3be4a2fb26c5a431d2f169df7b6c00cb5383f58ad3823f17938bd486e35',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/shift/ShiftScreen.kt': '9088ea98e0f237c603f844e0859c10c173391310794659b3a6aad0d90fea437c',
+    'android-native/app/src/test/java/cloud/dcompany/erp/AndroidReleaseIdentityTest.kt': 'e15bc6a42a84104739e255202278be920ba2e961fdd9bef226e88a00da04dc66',
+    'backend/app/__init__.py': '66cc5466766f17501e37038025f542176d8264d8f36c73b17f6ecb34c6803b0f',
+    'backend/pyproject.toml': '5fb7e7213564a7bdd568d70f5a05a1a4c72ada2ea1c686cd9b0d3ff59e337e80',
+    'backend/tests/unit/test_release_contracts.py': 'ddd78b6f5da255d66fddd75e4e2a27a08d437e3b87041b4302d75c8bae57b06b',
+    'backend/tests/unit/test_remote_assistance_contract.py': 'e1d0e3c7ab3f3fe3d07014243565651def1818222f837b43f30c1ac5b666239e',
+    'docker-compose.prod.yml': '5cf4031fc9547781a566fd916bf213816b776c3652d5efb153c7fcd915ed610a',
+    'docs/ANDROID_OFFER_PREFLIGHT.md': '5486361e18876d036d1860e1c028b6836e63178992fd27d9ce1fe88f63b466d1',
+    'docs/V3_1_82_RELEASE_CANDIDATE.md': '8bf8c65f506dad495d14d0184f85667e0c140f2dae411c6fbf272378682006ec',
+    'frontend/.env.example': '81051398102cffee1e349b3ed383052806b07f11d8633032da6f84018d72fd27',
+    'frontend/package-lock.json': 'af3f6a488b8af29a85bee03f005686232ac0e6b0c285e79f41d894292547d946',
+    'frontend/package.json': '376cab7e373eafce7dac69dedb1e8b1dba7931c8f2a1e206a548bca7ab155648',
+    'infra/docker/verify-backend-runtime-profile.py': '48f3205aac9beff9908ec419861008ce03eab5c23b507654eb28bcb060006eab',
+    'infra/scripts/install-on-vm.sh': 'c475605b138db7fee31d9c4726906672baac4a8ace2870830f4d63e77c45c81a',
+    'infra/scripts/verify-build72-transition.py': '5313ba6bfce11b16c288e4709030442e1720c06ee708c0c2ba73e4bf5aa892ea',
+    'infra/scripts/verify-build72-upgrade-runtime.py': 'ebddcbdaad925d7d45e21646cfdf33e11ff8d9e4e94556db6636fdb63394fdb6',
+    'infra/scripts/verify-production-runtime-images.sh': '3d2021056f6fb1ce45db49c987a6ef5ac229b16e6e91f6fbe696b0de2463cc91',
+    'ops/stage_android_release.py': '19bd39bd9a7329159e2126c083c2b64fd10592c7a0b63c6abb78dcb25147e3b8',
+    'scripts/run_offer_preflight.py': '0e46b00ce269e8a8186dd697984c5beddf37debc6617d9af4c2c46a51fe7d16c',
+    'tests/test_android_release_staging.py': '4320c0a0494672e139defce0124f8a1ac2026ab07076ac7dae4921e8eaf7dda4',
+    'tests/test_backend_runtime_profile.py': 'f2b91c8bb5a2ea14a65d3eb9e5b98f5422d34b8aa94714e3243faa530e0d979d',
+    'tests/test_build72_readiness.py': 'e8b76845629a1bb49f438bcda8cea415a21339c2065c418d9a812a117d6215c2',
+    'tests/test_code26_physical_audit_lane.py': '8dab19eb1d21193dd56a2715f6f030598887e2f5f79cb2d1523e0521527051a3',
+    'tests/test_offer_preflight.py': 'eb05dfa8a699f8c64120ef5ad5f9469924af59bc7effdb6bf302a7617ccf5387',
+    'tests/test_unreviewed_build72_hold.py': '9cccf61b6bd1b40de327135b1f30bb4f7dae32482038debba63f08ba2a769d8a',
+    'tests/test_verified_pip_bootstrap.py': 'a51eb416fdd27940562930474d338a2602d1b11c59a070e7e722c5446b9415ea',
+    'tests/verify_production_installer_lock_metadata.py': 'cf2266436e3d22135c2d381e68f1717298837f66703d0cd87708d60131bf0b1c',
+}
+
 REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(
     path
     for path in (
@@ -4114,12 +4153,15 @@ REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(
         | REVIEWED_CODE30_4_BUILD85_SHA256
         | REVIEWED_CODE30_4_BUILD86_SHA256
         | REVIEWED_CODE30_4_BUILD88_SHA256
+        | REVIEWED_CODE30_4_BUILD89_SHA256
     )
     if path.startswith(("backend/app/", "frontend/src/", "android-native/app/src/main/"))
 )
 
 
 def _current_code30_4_sha256(path: str, fallback: str | None = None) -> str | None:
+    if path in REVIEWED_CODE30_4_BUILD89_SHA256:
+        return REVIEWED_CODE30_4_BUILD89_SHA256[path]
     return REVIEWED_CODE30_4_BUILD88_SHA256.get(path) or REVIEWED_CODE30_4_BUILD86_SHA256.get(path) or REVIEWED_CODE30_4_BUILD85_SHA256.get(path) or REVIEWED_CODE30_4_BUILD84_SHA256.get(path) or REVIEWED_CODE30_4_BUILD83_SHA256.get(path) or REVIEWED_CODE30_4_BUILD82_SHA256.get(path) or REVIEWED_CODE30_4_BUILD81_SHA256.get(path) or REVIEWED_CODE30_4_BUILD80_SHA256.get(path) or REVIEWED_CODE30_4_BUILD79_SHA256.get(path) or REVIEWED_CODE30_4_BUILD78_SHA256.get(path) or REVIEWED_CODE30_4_BUILD77_SHA256.get(path) or REVIEWED_CODE30_4_BUILD76_SHA256.get(path) or REVIEWED_CODE30_4_BUILD75_SHA256.get(path) or REVIEWED_CODE30_4_BUILD74_SHA256.get(path) or REVIEWED_CODE30_4_BUILD73_SHA256.get(path) or REVIEWED_CODE30_4_BUILD72_SHA256.get(path) or REVIEWED_CODE30_4_BUILD71_SHA256.get(path) or REVIEWED_CODE30_4_BUILD70_SHA256.get(path) or REVIEWED_CODE30_4_BUILD69_SHA256.get(path) or REVIEWED_CODE30_4_BUILD68_SHA256.get(path) or REVIEWED_CODE30_4_BUILD67_SHA256.get(path) or REVIEWED_CODE30_4_BUILD66_SHA256.get(path) or REVIEWED_CODE30_4_BUILD65_SHA256.get(path) or REVIEWED_CODE30_4_BUILD64_SHA256.get(path) or REVIEWED_CODE30_4_BUILD63_SHA256.get(path) or REVIEWED_CODE30_4_BUILD62_SHA256.get(path) or REVIEWED_CODE30_4_BUILD61_SHA256.get(path) or REVIEWED_CODE30_4_BUILD60_SHA256.get(path) or REVIEWED_CODE30_4_BUILD59_SHA256.get(path) or REVIEWED_CODE30_4_BUILD58_SHA256.get(path) or REVIEWED_CODE30_4_BUILD57_SHA256.get(path) or REVIEWED_CODE30_4_BUILD56_SHA256.get(path) or REVIEWED_CODE30_4_BUILD55_SHA256.get(path) or REVIEWED_CODE30_4_BUILD54_SHA256.get(path) or REVIEWED_CODE30_4_BUILD53_SHA256.get(path) or REVIEWED_CODE30_4_BUILD52_SHA256.get(path) or REVIEWED_CODE30_4_BUILD51_SHA256.get(path) or REVIEWED_CODE30_4_BUILD50_SHA256.get(path) or REVIEWED_CODE30_4_BUILD49_SHA256.get(path) or REVIEWED_CODE30_4_BUILD48_SHA256.get(path) or REVIEWED_CODE30_4_BUILD47_SHA256.get(path) or REVIEWED_CODE30_4_BUILD46_SHA256.get(path) or REVIEWED_CODE30_4_BUILD45_SHA256.get(path) or REVIEWED_CODE30_4_BUILD44_SHA256.get(path) or REVIEWED_CODE30_4_BUILD43_SHA256.get(path) or REVIEWED_CODE30_4_BUILD42_SHA256.get(
         path,
         REVIEWED_CODE30_4_BUILD41_SHA256.get(
@@ -4341,6 +4383,7 @@ def _normalise_release_identity(path: str, text: str) -> str:
         ("3.1.79", "3.1.14"),
         ("3.1.80", "3.1.14"),
         ("3.1.81", "3.1.14"),
+        ("3.1.82", "3.1.14"),
         ("3.1.75", "3.1.14"),
         ("3.1.74", "3.1.14"),
         ("3.1.73", "3.1.14"),
@@ -4460,10 +4503,10 @@ def _normalise_release_identity(path: str, text: str) -> str:
     ):
         normalised = normalised.replace(current, baseline)
     normalised = re.sub(
-        r"version_code\s*=\s*(?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86)\b", "version_code=25", normalised
+        r"version_code\s*=\s*(?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|88|89)\b", "version_code=25", normalised
     )
     normalised = re.sub(
-        r"assertEquals\((?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86),\s*BuildConfig\.VERSION_CODE\)",
+        r"assertEquals\((?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|88|89),\s*BuildConfig\.VERSION_CODE\)",
         "assertEquals(25, BuildConfig.VERSION_CODE)",
         normalised,
     )
@@ -4765,7 +4808,11 @@ def _code30_4_build86_delta_paths(root: Path) -> set[str]:
 
 
 def _code30_4_build88_delta_paths(root: Path) -> set[str]:
-    changed = set(_git(root, "diff", "--no-renames", "--name-only", CODE30_4_BUILD86_BASE).splitlines())
+    return set(_git(root, "diff", "--no-renames", "--name-only", CODE30_4_BUILD86_BASE, CODE30_4_BUILD88_BASE).splitlines())
+
+
+def _code30_4_build89_delta_paths(root: Path) -> set[str]:
+    changed = set(_git(root, "diff", "--no-renames", "--name-only", CODE30_4_BUILD88_BASE).splitlines())
     changed.update(_git(root, "ls-files", "--others", "--exclude-standard").splitlines())
     return {path for path in changed if path}
 
@@ -5371,6 +5418,24 @@ def _verify_code30_4_exact_delta(root: Path, errors: list[str]) -> None:
     for path in sorted(actual_build88_paths - expected_build88_paths):
         errors.append(f"unreviewed path entered the Code30.4 build-88 delta: {path}")
 
+    for path, expected_sha256 in REVIEWED_CODE30_4_BUILD88_SHA256.items():
+        try:
+            frozen_bytes = _git_bytes(root, "show", f"{CODE30_4_BUILD88_BASE}:{path}")
+        except subprocess.CalledProcessError:
+            errors.append(f"Code30.4 build-88 file absent from immutable base: {path}")
+            continue
+        if hashlib.sha256(frozen_bytes).hexdigest() != expected_sha256:
+            errors.append(f"Code30.4 build-88 file differs from reviewed bytes: {path}")
+
+    if set(REVIEWED_CODE30_4_BUILD89_SHA256) & set(CODE30_4_FREEZE_CONTROL_PATHS):
+        errors.append("Code30.4 build-89 product overlay overlaps freeze controls")
+    expected_build89_paths = set(REVIEWED_CODE30_4_BUILD89_SHA256) | set(CODE30_4_FREEZE_CONTROL_PATHS)
+    actual_build89_paths = _code30_4_build89_delta_paths(root)
+    for path in sorted(expected_build89_paths - actual_build89_paths):
+        errors.append(f"reviewed Code30.4 build-89 delta path disappeared: {path}")
+    for path in sorted(actual_build89_paths - expected_build89_paths):
+        errors.append(f"unreviewed path entered the Code30.4 build-89 delta: {path}")
+
     if (set(REVIEWED_CODE30_4_BUILD81_SHA256) | (set(REVIEWED_CODE30_4_BUILD82_SHA256) | (set(REVIEWED_CODE30_4_BUILD83_SHA256) | (set(REVIEWED_CODE30_4_BUILD84_SHA256) | (set(REVIEWED_CODE30_4_BUILD85_SHA256) | set(REVIEWED_CODE30_4_BUILD86_SHA256)))))) & set(CODE30_4_FREEZE_CONTROL_PATHS):
         errors.append("Code30.4 build-81 product overlay overlaps freeze controls")
     expected_build81_paths = (set(REVIEWED_CODE30_4_BUILD81_SHA256) | (set(REVIEWED_CODE30_4_BUILD82_SHA256) | (set(REVIEWED_CODE30_4_BUILD83_SHA256) | (set(REVIEWED_CODE30_4_BUILD84_SHA256) | (set(REVIEWED_CODE30_4_BUILD85_SHA256) | set(REVIEWED_CODE30_4_BUILD86_SHA256)))))) | set(CODE30_4_FREEZE_CONTROL_PATHS)
@@ -5722,6 +5787,7 @@ def _verify_code30_4_exact_delta(root: Path, errors: list[str]) -> None:
         | REVIEWED_CODE30_4_BUILD85_SHA256
         | REVIEWED_CODE30_4_BUILD86_SHA256
         | REVIEWED_CODE30_4_BUILD88_SHA256
+        | REVIEWED_CODE30_4_BUILD89_SHA256
     )
     for path, expected_sha256 in current_hashes.items():
         # These files define the freeze itself and cannot carry a current-tree
@@ -5841,7 +5907,8 @@ def verify_repository(root: Path, baseline: str = CODE25_BASE) -> RegressionFree
             path, candidate_normalised
         )
         reviewed_test_sha256 = (
-            REVIEWED_CODE30_4_BUILD88_SHA256.get(path) or REVIEWED_CODE30_4_BUILD86_SHA256.get(path) or REVIEWED_CODE30_4_BUILD85_SHA256.get(path) or REVIEWED_CODE30_4_BUILD84_SHA256.get(path) or REVIEWED_CODE30_4_BUILD83_SHA256.get(path) or REVIEWED_CODE30_4_BUILD82_SHA256.get(path) or REVIEWED_CODE30_4_BUILD81_SHA256.get(path) or REVIEWED_CODE30_4_BUILD80_SHA256.get(path) or REVIEWED_CODE30_4_BUILD79_SHA256.get(path) or REVIEWED_CODE30_4_BUILD78_SHA256.get(path) or REVIEWED_CODE30_4_BUILD77_SHA256.get(path) or REVIEWED_CODE30_4_BUILD76_SHA256.get(path) or REVIEWED_CODE30_4_BUILD75_SHA256.get(path) or REVIEWED_CODE30_4_BUILD74_SHA256.get(path)
+            REVIEWED_CODE30_4_BUILD89_SHA256.get(path)
+            or REVIEWED_CODE30_4_BUILD88_SHA256.get(path) or REVIEWED_CODE30_4_BUILD86_SHA256.get(path) or REVIEWED_CODE30_4_BUILD85_SHA256.get(path) or REVIEWED_CODE30_4_BUILD84_SHA256.get(path) or REVIEWED_CODE30_4_BUILD83_SHA256.get(path) or REVIEWED_CODE30_4_BUILD82_SHA256.get(path) or REVIEWED_CODE30_4_BUILD81_SHA256.get(path) or REVIEWED_CODE30_4_BUILD80_SHA256.get(path) or REVIEWED_CODE30_4_BUILD79_SHA256.get(path) or REVIEWED_CODE30_4_BUILD78_SHA256.get(path) or REVIEWED_CODE30_4_BUILD77_SHA256.get(path) or REVIEWED_CODE30_4_BUILD76_SHA256.get(path) or REVIEWED_CODE30_4_BUILD75_SHA256.get(path) or REVIEWED_CODE30_4_BUILD74_SHA256.get(path)
             or REVIEWED_CODE30_4_BUILD73_SHA256.get(path)
             or REVIEWED_CODE30_4_BUILD72_SHA256.get(path)
             or REVIEWED_CODE30_4_BUILD71_SHA256.get(path)

@@ -85,14 +85,14 @@ def checkout_state() -> tuple[str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", required=True, help="Intended new release tag, such as v3.1.81")
+    parser.add_argument("--tag", required=True, help="Intended new release tag, such as v3.1.82")
     parser.add_argument(
         "--rehearse-build71", action="store_true",
         help="Run the legacy backup/restore rehearsal with local PostgreSQL 16",
     )
     args = parser.parse_args()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
-        parser.error("--tag must be a v-prefixed version such as v3.1.81")
+        parser.error("--tag must be a v-prefixed version such as v3.1.82")
 
     try:
         source_sha, dirty = checkout_state()

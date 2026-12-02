@@ -255,10 +255,11 @@ class GamingInlineShiftWorkspaceUiTest {
                             onRepairBilling = {}, onResolveLegacyStart = {}, onDiscardPackageExtension = {},
                             onAddItems = {}, onVoidAddon = { _, _ -> }, onReviewRejectedAddon = {},
                             onManageParticipants = {}, shiftAccess = ShiftAccess(canOpen = true),
-                            inlineShiftContent = { access, onReturn ->
+                            inlineShiftContent = { access, openingFloatDraft, onReturn ->
                                 InlineShiftOpeningContent(
                                     ShiftUiState(currentShiftLoaded = true, online = true), access,
                                     onOpen = { submittedFloat = it }, onSync = {}, onReturn = onReturn,
+                                    openingFloatDraft = openingFloatDraft,
                                 )
                             },
                         )
@@ -553,6 +554,13 @@ class GamingInlineShiftWorkspaceUiTest {
         assertStartInActionHost("Returned Start must be contained in its current natural-flow action host")
         assertPermanentRingGeometry(requireFullContainment = false)
         compose.runOnIdle { assertEquals(0, starts) }
+
+        revealShiftDetailTarget(openShiftHere, "Reopen shift here")
+        openShiftHere.assertIsDisplayed().performClick()
+        revealShiftDetailTarget(openingFloat, "Fresh opening float")
+        openingFloat.assertIsDisplayed()
+        populatedFloat.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(2_500L, submittedFloat); assertEquals(0, starts) }
     }
 
     private fun assertStartInActionHost(message: String) {

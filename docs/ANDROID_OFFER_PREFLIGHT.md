@@ -4,7 +4,7 @@ Before tagging or signing, run the source checks from the candidate checkout
 with the same Python environment used for the repository tests.
 
 ```sh
-python scripts/run_offer_preflight.py --tag v3.1.81
+python scripts/run_offer_preflight.py --tag v3.1.82
 ```
 
 The command checks version agreement, local tag reuse, the release workflow,

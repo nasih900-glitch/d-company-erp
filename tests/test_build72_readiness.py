@@ -429,8 +429,8 @@ def test_successful_deployment_receipt_is_private_bound_and_contains_no_credenti
     assert (project, expected, redis) == ("erp", images, {"version_name": "3.1.64", "retained": True})
     assert hashlib.sha256(receipt.read_bytes()).hexdigest() == digest
     assert observed == ["erp", "erp"]
-    with pytest.raises(ValueError, match="Build 88 deployment does not match"):
-        read(repository, CANDIDATE, build=88)
+    with pytest.raises(ValueError, match="Build 89 deployment does not match"):
+        read(repository, CANDIDATE, build=89)
     with pytest.raises(FileNotFoundError):
         read(repository, "1" * 40)
 
@@ -553,7 +553,7 @@ def test_normal_close_admits_exact_shift_without_requiring_audit_after_close(evi
     assert evidence[0]["fleet"]["pending_outbox_count"] == 5
 
 
-def test_build88_admits_normal_build86_close_with_unchanged_historical_fleet(evidence, normally_closed_tablet, monkeypatch):
+def test_build89_admits_normal_build86_close_with_unchanged_historical_fleet(evidence, normally_closed_tablet, monkeypatch):
     current = evidence[0]
     current["fleet"]["database_revision"] = "0105"
     normally_closed_tablet.update(version_code=86, version_name="3.1.79")

@@ -1,12 +1,14 @@
 # D Company ERP — current project state
 
-## Local Build 88 release candidate
+## Local Build 89 release candidate
 
-Version 3.1.81 targets Android build 88, Room 58 and Alembic 0105.
-The [candidate record](docs/V3_1_81_RELEASE_CANDIDATE.md) describes its scope
+Version 3.1.82 targets Android build 89, Room 58 and Alembic 0105.
+The [candidate record](docs/V3_1_82_RELEASE_CANDIDATE.md) describes its scope
 and the outstanding source and deployment evidence. Build 86 remains the
 immutable predecessor. Its [release record](docs/V3_1_79_RELEASE_CANDIDATE.md)
 preserves the guarded Build 71 transition and historical GRN evidence.
+
+Build 88 was withheld after its opening-float regression. Its tag remains immutable.
 
 ## Earlier checkpoints
 

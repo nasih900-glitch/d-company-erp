@@ -161,6 +161,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
@@ -2078,9 +2079,10 @@ internal fun GamingCommandWorkspace(
     onLeaveParticipant: (GameSession, String) -> Unit = { _, _ -> },
     onConfirmExtension: ((PackageExtensionReview) -> String?)? = null,
     shiftAccess: ShiftAccess = ShiftAccess(),
-    inlineShiftContent: @Composable (ShiftAccess, () -> Unit) -> Unit = { shift, onReturn ->
-        InlineShiftOpeningWorkspace(shift, onReturn = onReturn)
-    },
+    inlineShiftContent: @Composable (ShiftAccess, MutableState<String>, () -> Unit) -> Unit =
+        { shift, openingFloatDraft, onReturn ->
+            InlineShiftOpeningWorkspace(shift, onReturn = onReturn, openingFloatDraft = openingFloatDraft)
+        },
     reviewLayout: ReviewLayoutController? = null,
     onReviewStationMoved: ((stationId: String, targetId: String) -> Unit)? = null,
     layoutGesturesEnabled: Boolean = true,
@@ -2121,6 +2123,11 @@ internal fun GamingCommandWorkspace(
     var extensionConfirming by remember { mutableStateOf(false) }
     var customerCacheRequested by remember { mutableStateOf(false) }
     var inlineShiftOpen by rememberSaveable(selectedStationId) { mutableStateOf(false) }
+    // Resizing can dispose the expanded lazy item while the same opening attempt is active.
+    val openingFloatDraft = remember(
+        expandedStationId, selectedSession?.id, inlineShiftOpen, state.activeShiftId,
+        access.canManageSessions, shiftAccess.canOpen, startTerminalBlockMessage,
+    ) { mutableStateOf("") }
     var inlinePanel by rememberSaveable(selectedStationId) { mutableStateOf<String?>(null) }
     LaunchedEffect(expandedStationId != null && selectedSession == null, access.canManageSessions) {
         if (expandedStationId != null && selectedSession == null &&
@@ -2198,8 +2205,8 @@ internal fun GamingCommandWorkspace(
     val relocateSelectedWorkspace = remember(selectedExpansionView) {
         suspend { selectedExpansionView.bringIntoView() }
     }
-    val controlPane: @Composable (Modifier, Boolean, Dp, IntSize, Dp) -> Unit = {
-        paneModifier, compactBlockedStartControls, inlineDialSize, boardViewportSize, expansionHeight ->
+    val controlPane: @Composable (Modifier, Boolean, Dp, IntSize, Dp, Dp) -> Unit = {
+        paneModifier, compactBlockedStartControls, inlineDialSize, boardViewportSize, expansionHeight, stableExpansionHeight ->
         val selectedHeroPresentation = selectedSession?.let { current ->
             stationPresentation(
                 station = selectedStation ?: return@let null,
@@ -2244,9 +2251,14 @@ internal fun GamingCommandWorkspace(
                 }
                 val density = LocalDensity.current
                 val paneWidth = with(density) { boardViewportSize.width.toDp() }
+                val paneContentWidth = with(density) {
+                    (boardViewportSize.width - 2 * Spacing.md.roundToPx()).coerceAtLeast(0).toDp()
+                }
                 val stackedLayout = paneWidth < 640.dp * density.fontScale.coerceAtLeast(1f)
+                // The IME clips the viewport without changing the selected station's layout.
                 val fixedTabletWorkspace =
-                    !stackedLayout && paneWidth >= 720.dp && expansionHeight >= 208.dp
+                    !stackedLayout && paneWidth >= 720.dp && stableExpansionHeight >= 208.dp
+                val paneVerticalPadding = if (fixedTabletWorkspace) 6.dp else Spacing.sm
                 Column(
                 paneModifier.then(
                     if (fixedTabletWorkspace) Modifier else Modifier.verticalScroll(
@@ -2256,32 +2268,37 @@ internal fun GamingCommandWorkspace(
                     horizontal = Spacing.md,
                     // The 208dp short-wide expansion reserves the unchanged
                     // 196dp dial plus six physical dp above and below.
-                    vertical = if (fixedTabletWorkspace) 6.dp else Spacing.sm,
+                    vertical = paneVerticalPadding,
                 ),
                 // Match the draft editor's fixed header-to-instrument gap so a
                 // state update never makes the permanent ring jump vertically.
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                BoxWithConstraints(
+                // The pane already knows its width. Keep its body composed through height changes.
+                Box(
                     Modifier.fillMaxWidth()
                         .then(if (fixedTabletWorkspace) Modifier.weight(1f) else Modifier)
                         .align(Alignment.CenterHorizontally),
                 ) {
                 val selectedWorkspaceGeometry = gamingSelectedWorkspaceGeometry(
-                    availableWidth = maxWidth,
+                    availableWidth = paneContentWidth,
                     preferredDialSize = inlineDialSize,
                     artworkAvailable = gamingStationArtworkSpec(selectedStation.type) != null,
                     wide = fixedTabletWorkspace,
                 )
                 val instrument: @Composable (Modifier) -> Unit = { instrumentModifier ->
-                BoxWithConstraints(
+                Box(
                     instrumentModifier.testTag("gaming-ring-host"),
                     contentAlignment = Alignment.TopCenter,
                 ) {
+                    val availableDialHeight = if (fixedTabletWorkspace) with(density) {
+                        (stableExpansionHeight.roundToPx() - 2 * paneVerticalPadding.roundToPx())
+                            .coerceAtLeast(0).toDp()
+                    } else Dp.Infinity
                     val measuredDialSize = gamingMeasuredInlineDialSize(
                         preferred = inlineDialSize,
-                        maxWidth = maxWidth,
-                        maxHeight = maxHeight,
+                        maxWidth = paneContentWidth,
+                        maxHeight = availableDialHeight,
                     )
                     if (requiresCanonicalGamingTariff(selectedStation.type)) {
                         val fixedChoices = durationChoices.ifEmpty {
@@ -2471,7 +2488,9 @@ internal fun GamingCommandWorkspace(
                                 }
                             },
                             blockerContent = {
-                                if (inlineShiftOpen) inlineShiftContent(shiftAccess) { inlineShiftOpen = false }
+                                if (inlineShiftOpen) {
+                                    inlineShiftContent(shiftAccess, openingFloatDraft) { inlineShiftOpen = false }
+                                }
                             },
                             showInlineBlocker = inlineShiftOpen,
                             selectionState = startSelection,
@@ -2956,6 +2975,17 @@ internal fun GamingCommandWorkspace(
                         if (station.id == expandedStationId && !paneTucked) itemIndex++
                     }
                 })
+                val boardViewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+                val inlineShiftExpansionIndex = if (imeVisible && inlineShiftOpen && !paneTucked && !paneDropped &&
+                    selectedSession == null && selectedStation?.isActive == true
+                ) stationRowIndices[expandedStationId]?.plus(1) else null
+                if (inlineShiftExpansionIndex != null) {
+                    LaunchedEffect(inlineShiftExpansionIndex, boardViewportSize.height, scrollBoardChromeForIme) {
+                        // Re-anchor the form below the sticky header when keyboard chrome joins the list.
+                        withFrameNanos { }
+                        compactListState.scrollToItem(inlineShiftExpansionIndex, scrollOffset = selectedRowScrollOffset)
+                    }
+                }
                 if (reviewPanelKey != null && expandedStationId != null) {
                     var paneWasAway by remember(reviewLayout, reviewPanelKey) { mutableStateOf(false) }
                     val paneAway = paneDropped || paneTucked
@@ -2970,7 +3000,6 @@ internal fun GamingCommandWorkspace(
                         }
                     }
                 }
-                val boardViewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
                 // Padding rounds each side independently before the table content is measured.
                 val showHeaderOptions = with(density) {
                     (boardViewportSize.width - 2 * Spacing.sm.roundToPx()).toDp() >= 900.dp
@@ -3003,6 +3032,7 @@ internal fun GamingCommandWorkspace(
                             inlineDialSize,
                             boardViewportSize,
                             inlineExpansionHeight,
+                            stableInlineExpansionHeight,
                         )
                     }
                 }
@@ -3094,6 +3124,14 @@ internal fun GamingCommandWorkspace(
                         }
                         if (station.id == expandedStationId && !paneTucked) {
                             item(key = "station-controls-${station.id}") {
+                                if (inlineShiftOpen && selectedSession == null && station.isActive && !paneDropped) {
+                                    // Keep the dial mounted if the IME clips the inline opening form.
+                                    val pinnableItem = LocalPinnableContainer.current
+                                    DisposableEffect(pinnableItem) {
+                                        val pin = pinnableItem?.pin()
+                                        onDispose { pin?.release() }
+                                    }
+                                }
                                 val measureInlineSlot = if (reviewPlacement != null) {
                                     Modifier.onGloballyPositioned { reviewPlacement.inlineSlot = it }
                                 } else Modifier
@@ -9108,13 +9146,15 @@ internal fun StartSessionEditor(
                 // inline Shift form is open. Keep its amount and focus mounted.
                 if (showInlineBlocker) blockerContent?.invoke() else optionsContent()
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(Modifier.fillMaxWidth()) {
-                blockerActions?.invoke()
-                Box(Modifier.fillMaxWidth().testTag("gaming-primary-action-host")) {
-                    startAction(Modifier.fillMaxWidth())
+            if (!showInlineBlocker) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(Modifier.fillMaxWidth()) {
+                    blockerActions?.invoke()
+                    Box(Modifier.fillMaxWidth().testTag("gaming-primary-action-host")) {
+                        startAction(Modifier.fillMaxWidth())
+                    }
+                    GamingPrimaryActionSupportArea()
                 }
-                GamingPrimaryActionSupportArea()
             }
         }
         return
