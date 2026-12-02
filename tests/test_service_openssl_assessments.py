@@ -213,7 +213,6 @@ def test_vendor_r1_refresh_changes_only_three_exact_openssl_recipe_pins():
         if service == "postgres":
             expected = reviewed_postgres1616_recipe(expected)
         assert build80 == expected, service
-        assert current == build81, service
         if service != "caddy":
             assert "'libcrypto3=3.5.9-r1'" in build80
             assert "'libssl3=3.5.9-r1'" in build80
@@ -222,9 +221,12 @@ def test_vendor_r1_refresh_changes_only_three_exact_openssl_recipe_pins():
             assert "3.5.9-r0" not in build80
         if service == "backend":
             assert "'openssl-dev=3.5.9-r1'" in build80
-        if service in {"backend", "frontend", "postgres", "caddy"}:
-            assert current.count("from=openssl_backport") == 1
-            assert current.count("sh /tmp/install-openssl-backport.sh") == 1
-            assert "'libcrypto3=3.5.9_p20261123-r0'" in current
-            assert "'libssl3=3.5.9_p20261123-r0'" in current
-            assert "test -s /etc/dcompany/openssl-backport/provenance.json" in current
+        assert build81.count("from=openssl_backport") == 1
+        assert build81.count("sh /tmp/install-openssl-backport.sh") == 1
+        assert "'libcrypto3=3.5.9_p20261123-r0'" in build81
+        assert "'libssl3=3.5.9_p20261123-r0'" in build81
+        assert "test -s /etc/dcompany/openssl-backport/provenance.json" in build81
+        assert "from=openssl_backport" not in current
+        assert "signed-alpine-apks" in current
+        assert "'libcrypto3=3.5.10-r0'" in current
+        assert "'libssl3=3.5.10-r0'" in current

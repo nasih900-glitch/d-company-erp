@@ -1087,10 +1087,8 @@ def test_action_hands_off_exact_caddy_proofs_and_cleans_only_owned_evidence(tmp_
     script = tmp_path / 'handoff.sh'
     script.write_text('set -Eeuo pipefail\n'
                       + 'scanner_evidence=$1\nscanner_work=$2\nevidence_dir=$3\n'
-                      + 'backport_scanner_context=$scanner_evidence/openssl-backport-export\n'
                       + 'runner_uid=$4\nrunner_gid=$5\nscan_status=$6\narchives=("$7")\n'
                       + block)
-    (private / 'openssl-backport-export').mkdir(mode=0o700)
     result = subprocess.run(['bash', str(script), str(private), str(work), str(public),
                              str(os.getuid()), str(os.getgid()), '2' if mode == 'scan-failure' else '0', str(archive)],
                             env={**os.environ, 'PATH': str(fake_bin) + os.pathsep + os.environ['PATH']},
