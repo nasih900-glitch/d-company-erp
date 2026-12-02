@@ -9,6 +9,9 @@ if TYPE_CHECKING:
 
 from app.models import AuditLog
 
+GAMING_STATION_TRANSFER_ACTION = "gaming_station_transferred"
+GAMING_STATION_SERVICE_ACTION = "gaming_station_service_recorded"
+
 
 def record_operation(
     session: Any,

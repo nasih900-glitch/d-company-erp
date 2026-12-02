@@ -15,7 +15,10 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select, text
 
-from app.core.security import hash_password
+from app.api.v1.gaming import router as gaming_router
+from app.core.errors import ForbiddenError
+from app.core.security import hash_password, issue_access_token
+from app.core.timezone import business_zone
 from app.models import (
     AuditLog,
     Branch,
@@ -36,6 +39,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.services.audit.events import GAMING_STATION_SERVICE_ACTION, GAMING_STATION_TRANSFER_ACTION
 from app.services.audit.recorder import (
     clear_actor,
     clear_request_context,
@@ -936,6 +940,7 @@ async def test_missing_ended_amount_fails_closed_until_owner_repairs_it(
         headers={
             "Authorization": f"Bearer {token}",
             "X-Terminal-Id": str(seed_owner["terminal"].id),
+            "Idempotency-Key": f"cancel:{uuid4()}",
         },
     )
 
@@ -1482,6 +1487,219 @@ async def _seed_transfer_world(session, seed_owner, *, package: bool = True):
 
 
 @pytest.mark.asyncio
+async def test_station_service_scopes_capture_and_keeps_exact_play(
+    client, session, seed_owner, monkeypatch,
+) -> None:
+    from app.core.permissions import ROLE_PERMISSIONS
+
+    install_audit_listeners()
+    station, _, shift, _, crossing = await _seed_transfer_world(session, seed_owner, package=False)
+    branch = seed_owner["branch"]
+    owner = seed_owner["owner"]
+    terminal = seed_owner["terminal"]
+    other_branch = Branch(
+        id=uuid4(), company_id=station.company_id, name="Other service branch",
+        invoice_series_code="SV",
+    )
+    session.add(other_branch)
+    await session.flush()
+    foreign_station = _station(seed_owner, branch_id=other_branch.id)
+    session.add(foreign_station)
+    await session.commit()
+
+    token = await _login(client, seed_owner)
+    key = f"station-service:{uuid4()}"
+    headers = _headers(seed_owner, token, key)
+    capture_path = f"/api/v1/gaming/stations/{station.id}/service"
+    report_path = f"/api/v1/reports/station-hours/{station.id}/service"
+    capture = {
+        "expected_branch_id": str(branch.id),
+        "expected_actor_user_id": str(owner.id),
+        "expected_terminal_id": str(terminal.id),
+    }
+    before = await client.get(report_path, headers=headers)
+    assert before.status_code == 200, before.text
+    assert before.json()["serviced_at"] is None and before.json()["can_record"] is True
+    wrong_scope = await client.post(
+        capture_path, headers=headers, json={**capture, "expected_actor_user_id": str(uuid4())},
+    )
+    assert wrong_scope.status_code == 409
+    foreign = await client.post(
+        f"/api/v1/gaming/stations/{foreign_station.id}/service", headers=headers, json=capture,
+    )
+    assert foreign.status_code == 404, foreign.text
+    foreign = await client.get(
+        f"/api/v1/reports/station-hours/{foreign_station.id}/service", headers=headers,
+    )
+    assert foreign.status_code == 404, foreign.text
+
+    monkeypatch.setitem(ROLE_PERMISSIONS, "service_report_staff", {"analytics.read", "gaming.write"})
+    staff_token = issue_access_token(
+        user_id=owner.id, company_id=station.company_id, branch_id=branch.id,
+        roles=["service_report_staff"], auth_version=owner.auth_version,
+    )
+    staff_headers = _headers(seed_owner, staff_token, f"station-service:{uuid4()}")
+    staff_report = await client.get(report_path, headers=staff_headers)
+    assert staff_report.status_code == 200, staff_report.text
+    assert staff_report.json()["can_record"] is False
+    denied = await client.post(capture_path, headers=staff_headers, json=capture)
+    assert denied.status_code == 403, denied.text
+
+    service_clock = datetime.now(UTC) - timedelta(minutes=5)
+
+    class ServiceClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return service_clock.astimezone(tz)
+
+    monkeypatch.setattr(gaming_router, "datetime", ServiceClock)
+    recorded = await client.post(capture_path, headers=headers, json=capture)
+    assert recorded.status_code == 200, recorded.text
+    assert datetime.fromisoformat(recorded.json()["serviced_at"]) == service_clock
+    replay = await client.post(capture_path, headers=headers, json=capture)
+    assert replay.json() == recorded.json()
+    await session.delete(await session.get(IdempotencyKey, key))
+    await session.commit()
+    retained_replay = await client.post(capture_path, headers=headers, json=capture)
+    assert retained_replay.json() == recorded.json()
+    stale = await client.post(
+        capture_path, headers=_headers(seed_owner, token, f"station-service:{uuid4()}"), json=capture,
+    )
+    assert stale.status_code == 409, stale.text
+    events = (await session.scalars(select(AuditLog).where(
+        AuditLog.company_id == station.company_id, AuditLog.entity_id == str(station.id),
+        AuditLog.action == GAMING_STATION_SERVICE_ACTION,
+    ))).all()
+    assert [(row.actor_user_id, row.action_code) for row in events] == [(owner.id, "GAM-SVC")]
+    await session.refresh(station)
+    assert station.is_active is True and station.rate_per_hour_minor == 12_000
+
+    crossing.status = "ended"
+    crossing.end_at = service_clock + timedelta(seconds=10)
+    crossing.stopped_by = owner.id
+    known = _running_session(
+        seed_owner, station=station, shift=shift, start_at=service_clock + timedelta(seconds=20),
+        status="ended",
+    )
+    known.end_at = known.start_at + timedelta(seconds=13)
+    known.paused_duration_ms = 3_000
+    incomplete = _running_session(
+        seed_owner, station=station, shift=shift, start_at=service_clock + timedelta(seconds=40),
+        status="ended",
+    )
+    incomplete.end_at = incomplete.start_at + timedelta(seconds=1)
+    incomplete.paused_duration_ms = 2_000
+    session.add_all([known, incomplete])
+    await session.commit()
+    after = await client.get(report_path, headers=headers)
+    assert after.status_code == 200, after.text
+    assert after.json() == {
+        "branch_id": str(branch.id),
+        "station_id": str(station.id),
+        "can_record": True,
+        "serviced_at": recorded.json()["serviced_at"],
+        "verified_play_ms": 10_000,
+        "boundary_sessions": 1,
+        "unverified_branch_sessions": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_station_hours_splits_round_trip_at_frozen_play_clocks(
+    client, session, seed_owner,
+) -> None:
+    install_audit_listeners()
+    source, target, _, _, game = await _seed_transfer_world(session, seed_owner, package=False)
+    token = await _login(client, seed_owner)
+    path = f"/api/v1/gaming/sessions/{game.id}/transfer"
+    start = game.start_at
+    game.status = "paused"
+    game.paused_at = start + timedelta(seconds=30)
+    game.pause_version = 1
+    await session.commit()
+
+    payload = {"expected_source_station_id": str(source.id), "target_station_id": str(target.id)}
+    headers = _headers(seed_owner, token, f"hours-transfer:{uuid4()}")
+    moved = await client.post(path, json=payload, headers=headers)
+    assert moved.status_code == 200, moved.text
+    replayed = await client.post(path, json=payload, headers=headers)
+    assert replayed.json() == moved.json()
+
+    await session.refresh(game)
+    game.paused_at = start + timedelta(seconds=60)
+    game.paused_duration_ms = 15_000
+    game.pause_version = 3
+    await session.commit()
+    returned = await client.post(
+        path,
+        json={"expected_source_station_id": str(target.id), "target_station_id": str(source.id)},
+        headers=_headers(seed_owner, token, f"hours-transfer:{uuid4()}"),
+    )
+    assert returned.status_code == 200, returned.text
+    no_move = await client.post(
+        path,
+        json={"expected_source_station_id": str(source.id), "target_station_id": str(source.id)},
+        headers=_headers(seed_owner, token, f"hours-no-move:{uuid4()}"),
+    )
+    assert no_move.status_code == 200, no_move.text
+
+    moves = (await session.execute(
+        select(AuditLog).where(
+            AuditLog.company_id == game.company_id,
+            AuditLog.entity_id == str(game.id),
+            AuditLog.action == GAMING_STATION_TRANSFER_ACTION,
+        ).order_by(AuditLog.id)
+    )).scalars().all()
+    assert [move.after["play_elapsed_ms"] for move in moves] == [30_000, 45_000]
+    assert [move.action_code for move in moves] == ["GAM-MOV", "GAM-MOV"]
+
+    await session.refresh(game)
+    game.status = "ended"
+    game.paused_at = None
+    game.paused_duration_ms = 25_000
+    game.pause_version = 4
+    game.end_at = start + timedelta(seconds=75)
+    game.stopped_by = seed_owner["owner"].id
+    await session.commit()
+
+    completed = game.end_at.astimezone(business_zone(seed_owner["company"].timezone)).date()
+    report = await client.get(
+        "/api/v1/reports/station-hours",
+        params={"from_date": completed.isoformat(), "to_date": completed.isoformat()},
+        headers=headers,
+    )
+    assert report.status_code == 200, report.text
+    hours = report.json()
+    assert hours["verified_sessions_count"] == 1
+    assert hours["unallocated_sessions_count"] == 0
+    assert hours["verified_play_ms"] == 50_000
+    assert {
+        row["station_id"]: (row["verified_play_ms"], row["verified_sessions_count"])
+        for row in hours["stations"]
+    } == {str(source.id): (35_000, 1), str(target.id): (15_000, 1)}
+
+    for station, play_ms in ((source, 35_000), (target, 15_000)):
+        history = await client.get(
+            f"/api/v1/reports/station-hours/{station.id}/sessions",
+            params={"from_date": completed.isoformat(), "to_date": completed.isoformat()},
+            headers=headers,
+        )
+        assert history.status_code == 200, history.text
+        data = history.json()
+        assert data["station_id"] == str(station.id)
+        assert data["branch_id"] == str(seed_owner["branch"].id)
+        assert data["has_more"] is False
+        assert len(data["sessions"]) == 1
+        row = data["sessions"][0]
+        assert row == {
+            "session_id": str(game.id),
+            "completed_at": row["completed_at"],
+            "verified_play_ms": play_ms,
+        }
+        assert datetime.fromisoformat(row["completed_at"]) == game.end_at
+
+
+@pytest.mark.asyncio
 async def test_transfer_preserves_price_package_shift_and_is_replay_safe(
     client,
     session,
@@ -1708,6 +1926,297 @@ async def test_unbilled_filter_excludes_cancelled_and_already_ordered_history(
     assert response.status_code == 200, response.text
     returned_ids = {row["id"] for row in response.json()}
     assert returned_ids == {str(active.id), str(paused.id), str(ended.id)}
+
+
+@pytest.mark.asyncio
+async def test_owner_linked_review_projection_is_explicit_scoped_unpaid_and_bounded(
+    client,
+    session,
+    seed_owner,
+    monkeypatch,
+) -> None:
+    now = datetime.now(UTC)
+    seed_owner["company"].gst_registration_type = "unregistered"
+    seed_owner["company"].is_composition = False
+    seed_owner["branch"].state_code = "32"
+    seed_owner["terminal"].purpose = "hybrid"
+    main_shift = _shift(seed_owner, opened_at=now - timedelta(hours=2))
+    live_station = _station(seed_owner)
+    review_station = _station(seed_owner)
+    paid_station = _station(seed_owner)
+
+    foreign_branch = Branch(
+        id=uuid4(),
+        company_id=seed_owner["company"].id,
+        name=f"Foreign {uuid4().hex[:8]}",
+        invoice_series_code="F2",
+    )
+    foreign_terminal = Terminal(
+        id=uuid4(),
+        branch_id=foreign_branch.id,
+        name="Foreign hybrid",
+        purpose="hybrid",
+        is_active=True,
+        device_id=f"foreign-{uuid4()}",
+    )
+    foreign_shift = _shift(
+        seed_owner,
+        opened_at=now - timedelta(hours=2),
+        terminal_id=foreign_terminal.id,
+    )
+    foreign_shift.branch_id = foreign_branch.id
+    foreign_station = _station(seed_owner, branch_id=foreign_branch.id)
+
+    staff_role = Role(
+        id=uuid4(),
+        company_id=seed_owner["company"].id,
+        # Manager deliberately carries every permission required by the
+        # conditional projection. The denial below therefore proves the
+        # normalized Owner-role boundary rather than passing incidentally on
+        # a missing POS permission.
+        code="manager",
+        name="Operations manager",
+        permissions=[],
+    )
+    staff = User(
+        id=uuid4(),
+        company_id=seed_owner["company"].id,
+        email=f"linked-review-staff-{uuid4().hex[:8]}@test.local",
+        name="Linked review staff",
+        password_hash=hash_password("staff-password-1234"),
+        status="active",
+    )
+
+    def held_order(*, branch_id: UUID, terminal_id: UUID, shift_id: UUID) -> Order:
+        return Order(
+            id=uuid4(),
+            company_id=seed_owner["company"].id,
+            branch_id=branch_id,
+            terminal_id=terminal_id,
+            shift_id=shift_id,
+            opened_by=seed_owner["owner"].id,
+            type="session",
+            status="held",
+            subtotal_minor=4_000,
+            total_minor=4_000,
+            opened_at=now - timedelta(minutes=20),
+            held_at=now - timedelta(minutes=5),
+        )
+
+    paid_at = now - timedelta(minutes=1)
+    paid_category = MenuCategory(
+        id=uuid4(),
+        company_id=seed_owner["company"].id,
+        name=f"Projection paid {uuid4().hex[:8]}",
+        sort_order=0,
+    )
+    paid_item = MenuItem(
+        id=uuid4(),
+        company_id=seed_owner["company"].id,
+        category_id=paid_category.id,
+        sku=f"PROJECTION-PAID-{uuid4().hex[:8]}",
+        name="Settled projection exclusion",
+        type="gaming",
+        base_price_minor=4_000,
+        tax_rate=0,
+        price_includes_tax=True,
+        is_available=False,
+    )
+    paid_order = Order(
+        id=uuid4(),
+        company_id=seed_owner["company"].id,
+        branch_id=seed_owner["branch"].id,
+        terminal_id=seed_owner["terminal"].id,
+        shift_id=main_shift.id,
+        opened_by=seed_owner["owner"].id,
+        type="session",
+        status="paid",
+        subtotal_minor=4_000,
+        total_minor=4_000,
+        opened_at=now - timedelta(minutes=20),
+        closed_at=paid_at,
+        invoice_no=f"D/PR/26/{uuid4().hex[:8]}",
+        fiscal_year="2026-27",
+        invoice_issued_at=paid_at,
+    )
+    paid_line = OrderLine(
+        id=uuid4(),
+        order_id=paid_order.id,
+        menu_item_id=paid_item.id,
+        qty=1,
+        unit_price_minor=4_000,
+        line_total_minor=4_000,
+        discount_minor=0,
+        tax_rate=0,
+        taxable_value_minor=4_000,
+        cgst_minor=0,
+        sgst_minor=0,
+        igst_minor=0,
+        cess_minor=0,
+        kitchen_status="served",
+        kitchen_served_at=paid_at,
+    )
+    paid_payment = Payment(
+        id=uuid4(),
+        order_id=paid_order.id,
+        shift_id=main_shift.id,
+        recorded_by=seed_owner["owner"].id,
+        method="cash",
+        amount_minor=4_000,
+        tendered_minor=4_000,
+        change_minor=0,
+        paid_at=paid_at,
+        source_integrity_revision=48,
+    )
+    foreign_order = held_order(
+        branch_id=foreign_branch.id,
+        terminal_id=foreign_terminal.id,
+        shift_id=foreign_shift.id,
+    )
+
+    live = _running_session(
+        seed_owner,
+        station=live_station,
+        shift=main_shift,
+        start_at=now - timedelta(minutes=2),
+    )
+
+    def linked(station: Station, shift: Shift, order: Order, minutes: int) -> GamingSession:
+        row = _running_session(
+            seed_owner,
+            station=station,
+            shift=shift,
+            start_at=now - timedelta(minutes=minutes + 5),
+            status="ended",
+            amount_minor=4_000,
+        )
+        row.end_at = now - timedelta(minutes=5)
+        row.billable_minutes = minutes
+        row.order_id = order.id
+        return row
+
+    reviewable = _running_session(
+        seed_owner,
+        station=review_station,
+        shift=main_shift,
+        start_at=now - timedelta(minutes=25),
+        status="ended",
+        amount_minor=4_000,
+    )
+    reviewable.end_at = now - timedelta(minutes=5)
+    reviewable.billable_minutes = 20
+    paid = linked(paid_station, main_shift, paid_order, 25)
+    foreign = linked(foreign_station, foreign_shift, foreign_order, 30)
+
+    # These fixtures use scalar foreign-key ids rather than ORM relationships,
+    # so dependency ordering is explicit: branch/role/user before their
+    # terminal, stations and shift.
+    session.add_all([foreign_branch, staff_role, staff])
+    await session.flush()
+    session.add_all(
+        [
+            live_station,
+            review_station,
+            paid_station,
+            foreign_terminal,
+            foreign_station,
+            main_shift,
+        ]
+    )
+    await session.flush()
+    session.add(foreign_shift)
+    await session.flush()
+    session.add(foreign_order)
+    await session.flush()
+    session.add(paid_category)
+    await session.flush()
+    session.add(paid_item)
+    await session.flush()
+    await _persist_paid_order_fixture(
+        session,
+        order=paid_order,
+        line=paid_line,
+        payment=paid_payment,
+    )
+    session.add_all([live, reviewable, paid, foreign])
+    session.add(UserRole(id=uuid4(), user_id=staff.id, role_id=staff_role.id))
+    await session.commit()
+
+    owner_token = await _login(client, seed_owner)
+    owner_headers = {
+        "Authorization": f"Bearer {owner_token}",
+        "X-Terminal-Id": str(seed_owner["terminal"].id),
+    }
+    sent_to_pos = await client.post(
+        f"/api/v1/gaming/sessions/{reviewable.id}/send-to-pos",
+        headers=owner_headers,
+    )
+    assert sent_to_pos.status_code == 201, sent_to_pos.text
+    assert sent_to_pos.json()["amount_minor"] == 4_000
+    generated_order = await session.get(Order, UUID(sent_to_pos.json()["order_id"]))
+    assert generated_order is not None
+    generated_charge_lines = (
+        await session.execute(
+            select(OrderLine).where(OrderLine.order_id == generated_order.id)
+        )
+    ).scalars().all()
+    assert len(generated_charge_lines) == 1
+    assert generated_charge_lines[0].client_line_id is None
+
+    ordinary = await client.get(
+        "/api/v1/gaming/sessions?unbilled_only=true&limit=10",
+        headers=owner_headers,
+    )
+    limited = await client.get(
+        "/api/v1/gaming/sessions?unbilled_only=true&include_pos_linked_reviewable=true&limit=1",
+        headers=owner_headers,
+    )
+    reviewed = await client.get(
+        "/api/v1/gaming/sessions?unbilled_only=true&include_pos_linked_reviewable=true&limit=10",
+        headers=owner_headers,
+    )
+
+    assert ordinary.status_code == 200, ordinary.text
+    assert limited.status_code == 200, limited.text
+    assert reviewed.status_code == 200, reviewed.text
+    assert {row["id"] for row in ordinary.json()} == {str(live.id)}
+    assert [row["id"] for row in limited.json()] == [str(live.id)]
+    assert [row["id"] for row in reviewed.json()] == [str(live.id), str(reviewable.id)]
+
+    staff_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": staff.email, "password": "staff-password-1234"},
+    )
+    assert staff_login.status_code == 200, staff_login.text
+    denied = await client.get(
+        "/api/v1/gaming/sessions?unbilled_only=true&include_pos_linked_reviewable=true&limit=10",
+        headers={
+            "Authorization": f"Bearer {staff_login.json()['access_token']}",
+            "X-Terminal-Id": str(seed_owner["terminal"].id),
+        },
+    )
+    assert denied.status_code == 403, denied.text
+    assert "Only an Owner can review Gaming charges that have reached POS." in denied.text
+
+    invalid_mode = await client.get(
+        "/api/v1/gaming/sessions?include_pos_linked_reviewable=true&limit=10",
+        headers=owner_headers,
+    )
+    assert invalid_mode.status_code == 422, invalid_mode.text
+
+    for missing_permission in ("gaming.write", "pos.read", "pos.write", "pos.void"):
+        async def deny_one_permission(_session, _tenant, permission: str) -> None:
+            if permission == missing_permission:
+                raise ForbiddenError(f"missing permission: {permission}")
+
+        monkeypatch.setattr(gaming_router, "require_permission", deny_one_permission)
+        denied_permission = await client.get(
+            "/api/v1/gaming/sessions"
+            "?unbilled_only=true&include_pos_linked_reviewable=true&limit=10",
+            headers=owner_headers,
+        )
+        assert denied_permission.status_code == 403, denied_permission.text
+        assert missing_permission in denied_permission.text
 
 
 @pytest.mark.asyncio

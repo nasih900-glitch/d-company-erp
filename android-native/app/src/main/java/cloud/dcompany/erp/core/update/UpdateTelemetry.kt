@@ -4,8 +4,10 @@ import android.content.Context
 import cloud.dcompany.erp.BuildConfig
 import cloud.dcompany.erp.core.auth.CacheIsolationCoordinator
 import cloud.dcompany.erp.core.auth.CacheScope
+import cloud.dcompany.erp.core.auth.CacheScopeLease
 import cloud.dcompany.erp.core.auth.TokenStore
 import cloud.dcompany.erp.core.db.ErpDatabase
+import cloud.dcompany.erp.core.handover.OriginalOperationBinding
 import cloud.dcompany.erp.core.net.ApiClient
 import java.time.Instant
 import java.util.UUID
@@ -144,6 +146,29 @@ internal interface ClientInstallationApi {
     suspend fun heartbeat(
         @Body body: ClientInstallationHeartbeatRequest,
     ): ClientInstallationHeartbeatResponse
+}
+
+/** A registration acknowledgement belongs to one login and cache lease. */
+internal class InstallationHeartbeatRegistration {
+    private data class Acknowledgement(
+        val lease: CacheScopeLease,
+        val loginLineage: Any,
+        val installationId: String,
+    )
+
+    @Volatile private var acknowledgement: Acknowledgement? = null
+
+    fun acknowledge(original: OriginalOperationBinding, installationId: String, response: ClientInstallationHeartbeatResponse) {
+        if (!original.isCurrent() || response.installationId != installationId ||
+            response.terminalId != original.cacheLease.scope.terminalId) return
+        acknowledgement = Acknowledgement(original.cacheLease, original.loginLease.session.lineage, installationId)
+    }
+
+    fun confirms(original: OriginalOperationBinding, installationId: String): Boolean =
+        acknowledgement?.let {
+            it.lease == original.cacheLease && it.loginLineage === original.loginLease.session.lineage &&
+                it.installationId == installationId && original.isCurrent()
+        } == true
 }
 
 internal data class UpdateQueueSelection(
@@ -462,6 +487,10 @@ internal class UpdateTelemetryCoordinator(
     private val queue = UpdateEventQueueStore(context.applicationContext)
     val installation = InstallationIdentityStore(context.applicationContext)
     private val heartbeatMutex = Mutex()
+    private val registration = InstallationHeartbeatRegistration()
+
+    fun hasConfirmedInstallation(original: OriginalOperationBinding, installationId: String): Boolean =
+        installation.installationId() == installationId && registration.confirms(original, installationId)
 
     fun currentBinding(): UpdateTelemetryBinding? = cacheIsolation.currentLease()
         ?.scope
@@ -585,9 +614,23 @@ internal class UpdateTelemetryCoordinator(
         installation.clearInstallerAttempt(pending.targetVersionCode)
     }
 
-    suspend fun heartbeat() = heartbeatMutex.withLock {
-        val cacheLease = cacheIsolation.currentLease() ?: return@withLock
-        val tokenLease = tokens.refreshLease() ?: return@withLock
+    suspend fun heartbeat(original: cloud.dcompany.erp.core.handover.OriginalOperationBinding?) {
+        if (original == null) return
+        val app = cloud.dcompany.erp.DCompanyApp.instance
+        try {
+            cloud.dcompany.erp.core.handover.CallerOperations(app.handoverOperations, original).run {
+                heartbeatOriginal(original)
+                // Immutable scoped events remain durably queued until an exact acknowledgement.
+                reconciled()
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Optional reporting never activates or borrows another workspace. */ }
+    }
+
+    private suspend fun heartbeatOriginal(original: cloud.dcompany.erp.core.handover.OriginalOperationBinding) = heartbeatMutex.withLock {
+        if (!original.isCurrent()) return@withLock
+        val cacheLease = original.cacheLease
+        val tokenLease = tokens.refreshLeaseFor(original.loginLease) ?: return@withLock
         val binding = UpdateTelemetryBinding.from(cacheLease.scope)
         promotePendingUpgrade(binding)
         val events = queue.selectAndDropForeign(binding)
@@ -639,9 +682,13 @@ internal class UpdateTelemetryCoordinator(
             val api = ApiClient.createEphemeralAuthorityApi<ClientInstallationApi>(
                 accessToken = access,
                 terminalId = binding.terminalId,
+                beforeDispatch = { check(original.isCurrent()) },
+                singleAttempt = true,
             )
             val response = api.heartbeat(request)
+            if (!original.isCurrent()) return@withLock
             if (response.installationId != request.installationId) return@withLock
+            registration.acknowledge(original, request.installationId, response)
             val handled = response.acceptedEventCount + response.duplicateEventCount
             if (handled == events.size) {
                 queue.acknowledge(events.mapTo(linkedSetOf()) { it.clientEventId })

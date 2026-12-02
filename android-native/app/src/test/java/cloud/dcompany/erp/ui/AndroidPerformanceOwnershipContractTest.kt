@@ -211,17 +211,54 @@ class AndroidPerformanceOwnershipContractTest {
             "@Composable\nprivate fun GamingAmbientBackdrop(",
         )
 
-        assertTrue(
-            "Active, available, payment-due, and shift status must remain on the station board",
-            "GamingBoardHeadline(state, onRefresh)" in workspace,
+        val headline = gaming.between(
+            "private fun GamingBoardHeadline(",
+            "@Composable\nprivate fun GamingCommandPanel(",
         )
-        assertFalse(
-            "The whole station board must not observe the one-second clock",
-            "wallClock.value" in workspace,
+        val tableRow = gaming.between(
+            "private fun GamingStationTableRow(",
+            "internal fun gamingStationRowProjection(",
         )
-        val hero = gaming.between("private fun GamingStationHero(", "@Composable\nprivate fun GamingStationArtwork(")
         assertTrue(
-            "Only an active station's detail should read the ticking clock",
+            "The adaptive station table must retain one authoritative status header",
+            workspace.countOccurrences("GamingBoardHeadline(") == 1 &&
+                workspace.countOccurrences("stickyHeader(key = \"station-table-header\")") == 1,
+        )
+        assertTrue(
+            "Each station row and selected expansion must retain a stable station-only key",
+            "item(key = \"station-row-${'$'}{station.id}\")" in workspace &&
+                workspace.countOccurrences("item(key = \"station-controls-${'$'}{station.id}\")") == 1,
+        )
+        assertTrue(
+            "The board header must retain authoritative active, available, payment-due and shift values",
+            "operationalActiveGamingSessionCount(state.sessions)" in headline &&
+                "state.stations.count { it.isActive && state.activeFor(it.id) == null }" in headline &&
+                "gamingShiftSummary(" in headline &&
+                "${'$'}active active" in headline &&
+                "${'$'}available available" in headline &&
+                "${'$'}{state.readyForPos.size} payment due" in headline &&
+                "${'$'}{shift.label}" in headline,
+        )
+        val rowProjection = tableRow.between("val row = remember(", "val presentation by remember(row)")
+        assertTrue(
+            "Only active or locally pending-start rows may observe the one-second clock",
+            "val shouldTick = session?.status == \"active\"" in tableRow &&
+                "session?.status == \"starting\" && session.localState == GamingSessionState.START_PENDING" in tableRow &&
+                tableRow.countOccurrences("wallClock.value") == 1 &&
+                "nowMillis = if (shouldTick) wallClock.value else frozenMillis" in rowProjection,
+        )
+        assertTrue(
+            "A timer tick must leave station status, price and action controls outside the clock read",
+            "derivedStateOf(structuralEqualityPolicy())" in rowProjection &&
+                "derivedStateOf(structuralEqualityPolicy()) { row.value.presentation }" in tableRow &&
+                "derivedStateOf(structuralEqualityPolicy()) { row.value.pricingValue }" in tableRow &&
+                tableRow.countOccurrences("row.value.") == 4 &&
+                tableRow.countOccurrences("row.value.timerValue") == 2,
+        )
+        assertFalse("The board header must never observe the one-second clock", "wallClock.value" in headline)
+        val hero = gaming.between("private fun GamingStationHero(", "private fun gamingHeroShowsStopAction(")
+        assertTrue(
+            "The selected hero keeps its separately gated active-session clock ownership",
             "if (ticking) wallClock.value else frozenNow" in hero,
         )
     }

@@ -113,6 +113,7 @@ data class CustomersUiState(
 class CustomersViewModel : ViewModel() {
 
     private val appCtx = DCompanyApp.instance
+    private val operations = appCtx.handoverOperations.caller(appCtx.shiftCache.profile.value, appCtx.cacheIsolation.currentLease())
     private val db = appCtx.db
 
     private val query = MutableStateFlow("")
@@ -150,10 +151,19 @@ class CustomersViewModel : ViewModel() {
     private val pullingCustomers = MutableStateFlow(false)
     @Volatile private var access = CustomersAccess()
 
+    private val customerRows = combine(
+        db.customerDao().observeCache(),
+        db.customerDao().observeLocal(),
+        ::mergeCustomers,
+    )
+    private val searchResults = combine(customerRows, query) { rows, text ->
+        text to filterCustomers(rows, text)
+    }
+
     val state: StateFlow<CustomersUiState> = combine(
-        combine(db.customerDao().observeCache(), db.customerDao().observeLocal(), ::Pair),
+        searchResults,
         combine(db.syncMetaDao().observe("customers"), pullingCustomers, ::Pair),
-        combine(query, selectedPhone, editor, ::Triple),
+        combine(selectedPhone, editor, ::Pair),
         combine(saving, saveError, notice, ::Triple),
         combine(
             historyCustomerId,
@@ -161,12 +171,11 @@ class CustomersViewModel : ViewModel() {
             combine(historyLoading, historyError, ::Pair),
             ::Triple,
         ),
-    ) { cacheAndLocal, metaAndSyncing, uiA, uiB, historyState ->
-        val (cache, local) = cacheAndLocal
+    ) { search, metaAndSyncing, uiA, uiB, historyState ->
+        val (q, filtered) = search
         val (meta, isSyncing) = metaAndSyncing
-        val (q, selPhone, ed) = uiA
+        val (selPhone, ed) = uiA
         val (isSaving, saveErr, noticeText) = uiB
-        val filtered = filterCustomers(mergeCustomers(cache, local), q)
         CustomersUiState(
             everSynced = meta != null,
             syncing = isSyncing,
@@ -319,7 +328,7 @@ class CustomersViewModel : ViewModel() {
         if (!requireWrite()) return
         val localId = customer.localWriteId ?: return
         val scopeLease = appCtx.cacheIsolation.currentLease() ?: return
-        viewModelScope.launch {
+        operations.launch(viewModelScope, onRejected = { notice.value = "Resolve the original till handover before retrying a customer change." }) {
             var queued = false
             if (!appCtx.cacheIsolation.commitIfCurrent(scopeLease) {
                     db.customerDao().getLocal(localId)?.let { row ->
@@ -385,7 +394,7 @@ class CustomersViewModel : ViewModel() {
         saving.value = true
         saveError.value = null
 
-        viewModelScope.launch {
+        operations.launch(viewModelScope, onRejected = { saving.value = false; saveError.value = "Resolve the original till handover before saving a customer." }) {
             try {
                 val dao = db.customerDao()
                 val now = System.currentTimeMillis()
