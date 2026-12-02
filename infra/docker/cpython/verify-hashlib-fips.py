@@ -12,6 +12,7 @@ import sysconfig
 import _hashlib
 
 
+OPENSSL_VERSION = "3.5.10"
 SOURCE_SHA256 = "de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032"
 PATCH_SHA256 = "346c4b31e1cdd87d08cd2e79dbbcc00e6e8c6d47bdb045346be7bbf40c283fed"
 PATCHED_SOURCE_SHA256 = "d907bf6b22ddd8a55e271d19f8e1e5eda07f931d3e5143698171904f0970e549"
@@ -27,8 +28,8 @@ def require(condition, message):
 
 
 def check_runtime():
-    require(sys.version_info[:3] == (3, 14, 10) and ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 9, 0),
-            "unexpected CPython/OpenSSL runtime")
+    require(sys.version_info[:3] == (3, 14, 10) and ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 10, 0),
+            f"unexpected CPython/OpenSSL runtime: {sys.version_info[:3]}, {ssl.OPENSSL_VERSION}")
     require(sys.executable == "/usr/local/bin/python" and Path(_hashlib.__file__) == MODULE_PATH
             and MODULE_PATH.is_file() and not MODULE_PATH.is_symlink(), "unexpected _hashlib module path")
 
@@ -74,7 +75,7 @@ def main():
     import hashlib
 
     expected_receipt = {
-        "schema": 1, "cpython": "3.14.10", "openssl": "3.5.9", "source_sha256": SOURCE_SHA256,
+        "schema": 1, "cpython": "3.14.10", "openssl": OPENSSL_VERSION, "source_sha256": SOURCE_SHA256,
         "patch_sha256": PATCH_SHA256, "patched_source_sha256": PATCHED_SOURCE_SHA256,
         "module_path": str(MODULE_PATH), "module_sha256": hashlib.sha256(MODULE_PATH.read_bytes()).hexdigest(),
         "unpatched_control": True,

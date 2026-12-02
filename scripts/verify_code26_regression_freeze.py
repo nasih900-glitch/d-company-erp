@@ -4028,6 +4028,8 @@ REVIEWED_CODE30_4_BUILD88_SHA256 = {
     'frontend/package.json': '7bd611c2e4b889975b1e4d513cca1ab215e4a8bf331f1aca2579c5becb86fe8a',
     'infra/docker/backend.Dockerfile': '043ef52ed6db592653f7b96bd83d6f420ae3653a7ad695bec46823b1b1411403',
     'infra/docker/caddy.Dockerfile': '15b4f7c7449a404b51df32a6299c9153ef43c5a141f55d14c1fb8c09bb8fb008',
+    'infra/docker/cpython/build-hashlib-backport.py': 'ebbeea14e989413613d81eb86cf7bfd9873f7177f29a63503b2c720a19c735c0',
+    'infra/docker/cpython/verify-hashlib-fips.py': '7edad8192229af1e90b5ee0d8d402c312c9f01cb9cd50a14b4c56fee1e2db9a6',
     'infra/docker/frontend.Dockerfile': 'd0d5bf03b7779eedfa26011e82005c570d6be264d8d170e6398d31b91344bd29',
     'infra/docker/postgres.Dockerfile': 'd81517d9fdf4a8ba1f64d7a6df688f15a895c18db5633cd9bdbf0d032a20685f',
     'infra/docker/verify-backend-runtime-profile.py': '51d1dee9e05f77a49cc1cf3c812aa885aa0359961b65c99c6954b157096ee248',
@@ -4037,6 +4039,7 @@ REVIEWED_CODE30_4_BUILD88_SHA256 = {
     'infra/scripts/verify-build72-transition.py': 'b6e67c8e3472295769ccffd7bde69772ecfde12024276b678e64c63f4fec14b6',
     'infra/scripts/verify-build72-upgrade-runtime.py': '397a67146c27b6bb305d82b819557e285134dba110ac7e18b43b1f2cd53d9578',
     'infra/scripts/verify-production-runtime-images.sh': '3cc4dc29cf1d80d12d4be82c52d483e972944e6582d51c6d17963dacc4881947',
+    'infra/scripts/verify-zlib-vex.py': '6f01c1c8035f7f17909212ffd3153ffa68bc5207db3aa11c2bb82cc1b1ae8928',
     'ops/stage_android_release.py': 'fec8e937c2234ced7c211b669b34f0437a10d1f78efddb1c40293bd678cddb05',
     'scripts/run_offer_preflight.py': 'ec515046c06ea451298af3125327bf0ac9d8a8868640c34db2bf80d04d85ab46',
     'tests/test_android_release_pipeline.py': '90f8dfa5545afb4efb53cf58c21dabbb7209df7788c638a10517f8c4af079779',
@@ -4049,9 +4052,11 @@ REVIEWED_CODE30_4_BUILD88_SHA256 = {
     'tests/test_code26_physical_audit_lane.py': '4fe3c3331bf5343061221525d765b74825545c849ffcec0e026f6d04c59c959d',
     'tests/test_hardened_scanner_runtime.py': 'de43e22101674815abe6734f87bfde13679a115c31b5d9c87e76450ddb5a96ac',
     'tests/test_offer_preflight.py': '23bd6d9d6206bfa98d0180b471bc393c81199d42d0efe27dcd9b64ed54877c78',
+    'tests/test_openssl_vendor_fixed.py': '74915a9b6094792010c54eb36be12226bee02b712d5e27df59e024459367813b',
     'tests/test_service_openssl_assessments.py': '5659b76e0117d3f15b529e7a1c8844391dd3c34bd2b491c45c9c39528459658e',
     'tests/test_unreviewed_build72_hold.py': '05baaf90d17566de21eabfee27828e98e8f69dea489251f964ff6cefbec8704c',
     'tests/test_verified_pip_bootstrap.py': 'e9e7342819fc676ef6fef2a30ee4a33f4ea465db26eee1288ea8c83317018d35',
+    'tests/test_zlib_security_remediation.py': '7601d4ac99cede89fe4b9d018a2c798ddb23a4db270bb9d0d1e4d06e9d71b6d7',
     'tests/verify_production_installer_lock_metadata.py': '70379f0086d2cfc50d5fe98f5ec32fab418ec1c8db6a46a8753db35b48bed7d9',
 }
 

@@ -1038,7 +1038,11 @@ def test_python_119170_high_remains_blocking_with_the_genuine_31410_pin(tmp_path
     assert "3.14.11" not in source
 
 
-@pytest.mark.parametrize("defect", (None, "wrong-image", "wrong-source", "wrong-module", "wrong-component", "extra-high", "extra-detail", "ignored-raw"))
+@pytest.mark.parametrize(
+    "defect",
+    (None, "wrong-image", "wrong-source", "wrong-module", "wrong-openssl",
+     "wrong-component", "extra-high", "extra-detail", "ignored-raw"),
+)
 def test_python_119170_requires_exact_real_backport_and_single_raw_finding(tmp_path, defect):
     from runpy import run_path
 
@@ -1070,6 +1074,8 @@ def test_python_119170_requires_exact_real_backport_and_single_raw_finding(tmp_p
         proof["patched_source_sha256"] = "b" * 64
     if defect == "wrong-module":
         proof["module_sha256"] = "b" * 64
+    if defect == "wrong-openssl":
+        proof["openssl"] = "3.5.9"
     if defect == "wrong-component":
         match["artifact"]["locations"][0]["path"] = "/unrelated/python"
     if defect == "extra-high":

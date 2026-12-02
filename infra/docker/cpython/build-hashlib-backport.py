@@ -11,13 +11,20 @@ import sysconfig
 import tarfile
 import urllib.request
 
-from verify_hashlib_fips import PATCH_SHA256, PATCHED_SOURCE_SHA256, SOURCE_SHA256, EXTENSION, MODULE_PATH
+from verify_hashlib_fips import (
+    EXTENSION,
+    MODULE_PATH,
+    OPENSSL_VERSION,
+    PATCH_SHA256,
+    PATCHED_SOURCE_SHA256,
+    SOURCE_SHA256,
+)
 
 
 def verify_sha(path, expected):
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != expected:
-        raise RuntimeError(f"unexpected {path.name} checksum")
+        raise RuntimeError(f"unexpected {path.name} checksum: expected {expected}, got {actual}")
 
 
 def main():
@@ -58,7 +65,7 @@ def main():
     target.chmod(0o755)
     receipt = output / "cpython-hashlib-build.json"
     receipt.write_text(json.dumps({
-        "schema": 1, "cpython": "3.14.10", "openssl": "3.5.9", "source_sha256": SOURCE_SHA256,
+        "schema": 1, "cpython": "3.14.10", "openssl": OPENSSL_VERSION, "source_sha256": SOURCE_SHA256,
         "patch_sha256": PATCH_SHA256, "patched_source_sha256": PATCHED_SOURCE_SHA256,
         "module_path": str(MODULE_PATH), "module_sha256": digest, "unpatched_control": True,
     }, sort_keys=True) + "\n", encoding="utf-8")

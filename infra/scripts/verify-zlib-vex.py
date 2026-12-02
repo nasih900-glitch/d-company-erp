@@ -45,7 +45,7 @@ GRYPE_VERSION = "0.118.0"
 HASHLIB_CVE = "CVE-2026-119170"
 HASHLIB_PURL = "pkg:generic/python@3.14.10"
 HASHLIB_PROOF = {
-    "schema": 1, "cpython": "3.14.10", "openssl": "3.5.9",
+    "schema": 1, "cpython": "3.14.10", "openssl": "3.5.10",
     "source_sha256": "de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032",
     "patch_sha256": "346c4b31e1cdd87d08cd2e79dbbcc00e6e8c6d47bdb045346be7bbf40c283fed",
     "patched_source_sha256": "d907bf6b22ddd8a55e271d19f8e1e5eda07f931d3e5143698171904f0970e549",

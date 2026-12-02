@@ -170,11 +170,15 @@ def test_backend_final_requires_independent_genuine_hashlib_proof_and_exact_eigh
     intermediate["ignoredMatches"] = [{**match, "appliedIgnoreRules": copy.deepcopy(h["STATUS"])} for match in raw["matches"][1:-1]]
     raw_path = directory / "backend-grype-unfiltered.json"; write(raw_path, intermediate)
     proof_path = directory / "backend-hashlib-runtime.json"
-    write(proof_path, fixture["backend_hashlib_proof"])
+    b = h["COMMON"]["base"]()
+    # Exercise the independent Python proof against the current validator
+    # while retaining the historical OpenSSL scan fixture as captured.
+    write(proof_path, b["HASHLIB_PROOF"])
     if defect == "missing-proof": proof_path.unlink()
     elif defect == "malformed-proof":
-        proof = fixture["backend_hashlib_proof"].copy(); proof["module_sha256"] = "0" * 64; write(proof_path, proof)
-    b = h["COMMON"]["base"]()
+        proof = b["HASHLIB_PROOF"].copy()
+        proof["module_sha256"] = "0" * 64
+        write(proof_path, proof)
     original_run_path = runpy.run_path
     monkeypatch.setattr(
         runpy,
