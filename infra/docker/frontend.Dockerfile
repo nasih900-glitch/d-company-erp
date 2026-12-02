@@ -51,6 +51,9 @@ RUN set -eux; \
 RUN set -eux; \
     apk add --no-cache --upgrade \
       'zlib=1.4-r0' \
+      'busybox=1.37.0-r32' \
+      'busybox-binsh=1.37.0-r32' \
+      'ssl_client=1.37.0-r32' \
       'libcrypto3=3.5.10-r0' \
       'libssl3=3.5.10-r0' \
       'pcre2=10.49-r0'; \
@@ -61,6 +64,9 @@ RUN set -eux; \
     apk add --no-cache --no-network --upgrade --repositories-file /dev/null /tmp/dcompany-nginx-1.31.8-r1.apk; \
     rm /tmp/dcompany-nginx-1.31.8-r1.apk; \
     installed_packages="$(apk info -v)"; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'busybox-1.37.0-r32'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'busybox-binsh-1.37.0-r32'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'ssl_client-1.37.0-r32'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.10-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.10-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'pcre2-10.49-r0'; \

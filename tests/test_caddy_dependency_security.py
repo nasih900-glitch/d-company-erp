@@ -139,6 +139,30 @@ def _with_alpine_openssl_3510(expected: str, service: str) -> str:
             .replace("(3, 5, 0, 9, 0)", "(3, 5, 0, 10, 0)"))
 
 
+def _with_runtime_busybox_upgrade(expected: str, service: str) -> str:
+    version = {
+        "backend": "1.37.0-r32",
+        "caddy": "1.37.0-r31",
+        "frontend": "1.37.0-r32",
+        "postgres": "1.37.0-r32",
+        "redis": "1.37.0-r15",
+    }[service]
+    openssl_version = "3.3.7-r2" if service == "redis" else "3.5.10-r0"
+    runtime_start = expected.index("# --- runtime ---") if service == "backend" else 0
+    stages, runtime = expected[:runtime_start], expected[runtime_start:]
+    package_line = f"      'libcrypto3={openssl_version}' \\\n"
+    check_prefix = "    && " if service == "backend" else "    "
+    check_end = " \\\n" if service == "backend" else "; \\\n"
+    check_prefix += 'printf \'%s\\n\' "$installed_packages" | grep -Fx '
+    version_line = f"{check_prefix}'libcrypto3-{openssl_version}'{check_end}"
+    packages = ("busybox", "busybox-binsh", "ssl_client")
+    upgrades = "".join(f"      '{package}={version}' \\\n" for package in packages)
+    checks = "".join(f"{check_prefix}'{package}-{version}'{check_end}" for package in packages)
+    runtime = _replace_once(runtime, package_line, upgrades + package_line)
+    runtime = _replace_once(runtime, version_line, checks + version_line)
+    return stages + runtime
+
+
 def test_caddy_graph_applies_only_the_reviewed_go_security_closure() -> None:
     signed_go_mod = _replace_once(
         _file_at(CODE28_SCANNER_BASE, GO_MOD),
@@ -629,7 +653,8 @@ def test_caddy_build_contract_adds_only_reviewed_module_zlib_and_openssl_changes
         "    rm -f /tmp/verify-caddy-system-ca\n\n"
         "COPY --from=caddy-zlib-probe-builder",
     )
-    assert CADDY_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'caddy')
+    current = _with_alpine_openssl_3510(expected, "caddy")
+    assert CADDY_DOCKERFILE.read_text(encoding="utf-8") == _with_runtime_busybox_upgrade(current, "caddy")
 
 
 @pytest.mark.parametrize("service", ("backend", "frontend", "caddy", "postgres"))
@@ -947,7 +972,8 @@ def test_postgres_runtime_changes_only_reviewed_security_corrections() -> None:
         "    test -s /etc/dcompany/openssl-backport/provenance.json; \\\n"
         "    test \"$(postgres --version)\" = 'postgres (PostgreSQL) 16.16'\n",
     )
-    assert POSTGRES_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'postgres')
+    current = _with_alpine_openssl_3510(expected, "postgres")
+    assert POSTGRES_DOCKERFILE.read_text(encoding="utf-8") == _with_runtime_busybox_upgrade(current, "postgres")
 
 
 def test_postgres_compatibility_gate_binds_the_current_gosu_binary() -> None:
@@ -1113,7 +1139,8 @@ def test_backend_image_changes_only_reviewed_openssl_runtime_controls() -> None:
         "    python -I -B /tmp/bootstrap-verified-pip.py --verify-system-ca; \\\n"
         "    python -c 'import ssl; assert ssl.OPENSSL_VERSION_INFO == (3, 5, 0, 9, 0), (ssl.OPENSSL_VERSION_INFO, ssl.OPENSSL_VERSION)'\n",
     )
-    assert BACKEND_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'backend')
+    current = _with_alpine_openssl_3510(expected, "backend")
+    assert BACKEND_DOCKERFILE.read_text(encoding="utf-8") == _with_runtime_busybox_upgrade(current, "backend")
 
 
 def test_backend_python_patch_version_is_exact_in_ci_and_release() -> None:
@@ -1278,7 +1305,8 @@ def test_frontend_image_changes_only_reviewed_security_controls() -> None:
         "    test \"$nginx_version\" = 'nginx version: nginx/1.31.8'\n"
         "RUN --mount=type=bind,source=infra/docker/install-pinned-musl-utils.sh",
     )
-    assert FRONTEND_DOCKERFILE.read_text(encoding="utf-8") == _with_alpine_openssl_3510(expected, 'frontend')
+    current = _with_alpine_openssl_3510(expected, "frontend")
+    assert FRONTEND_DOCKERFILE.read_text(encoding="utf-8") == _with_runtime_busybox_upgrade(current, "frontend")
 
 
 def test_redis_changes_only_reviewed_openssl_packages_before_zlib_overlay() -> None:
@@ -1306,7 +1334,8 @@ def test_redis_changes_only_reviewed_openssl_packages_before_zlib_overlay() -> N
         )
     historical = expected + "\n" + MUSL_UTILS_INSTALL + "3.21\n"
     assert _file_at("b9b19bd2462e0f417922849a455e12116e8207e2", REDIS_DOCKERFILE) == historical
-    assert REDIS_DOCKERFILE.read_text(encoding="utf-8") == _official_zlib_expected(historical, "redis")
+    current = _official_zlib_expected(historical, "redis")
+    assert REDIS_DOCKERFILE.read_text(encoding="utf-8") == _with_runtime_busybox_upgrade(current, "redis")
 
 
 def test_caddy_binary_hash_is_coordinated_across_ci_and_release() -> None:

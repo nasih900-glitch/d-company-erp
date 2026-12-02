@@ -100,6 +100,9 @@ RUN set -eux; \
       'ca-certificates=20261020-r0' \
       'ca-certificates-bundle=20261020-r0' \
       'c-ares=1.34.9-r0' \
+      'busybox=1.37.0-r31' \
+      'busybox-binsh=1.37.0-r31' \
+      'ssl_client=1.37.0-r31' \
       'libcrypto3=3.5.10-r0' \
       'libssl3=3.5.10-r0' \
       'brotli-libs=1.2.1-r0' \
@@ -117,6 +120,9 @@ RUN set -eux; \
     printf '%s\n' "$installed_packages" | grep -Fx 'ca-certificates-20261020-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'ca-certificates-bundle-20261020-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'c-ares-1.34.9-r0'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'busybox-1.37.0-r31'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'busybox-binsh-1.37.0-r31'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'ssl_client-1.37.0-r31'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.10-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.10-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'brotli-libs-1.2.1-r0'; \

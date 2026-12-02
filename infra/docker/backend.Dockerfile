@@ -70,12 +70,18 @@ RUN set -eux; \
 
 RUN apk add --no-cache --upgrade \
       'zlib=1.4-r0' \
+      'busybox=1.37.0-r32' \
+      'busybox-binsh=1.37.0-r32' \
+      'ssl_client=1.37.0-r32' \
       'libcrypto3=3.5.10-r0' \
       'libssl3=3.5.10-r0' \
       'libuuid=2.42.3-r1' \
       'ca-certificates=20261020-r0' \
       'ca-certificates-bundle=20261020-r0' \
     && installed_packages="$(apk info -v)" \
+    && printf '%s\n' "$installed_packages" | grep -Fx 'busybox-1.37.0-r32' \
+    && printf '%s\n' "$installed_packages" | grep -Fx 'busybox-binsh-1.37.0-r32' \
+    && printf '%s\n' "$installed_packages" | grep -Fx 'ssl_client-1.37.0-r32' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.10-r0' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.10-r0' \
     && printf '%s\n' "$installed_packages" | grep -Fx 'libuuid-2.42.3-r1' \

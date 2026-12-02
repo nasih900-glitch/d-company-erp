@@ -74,12 +74,18 @@ RUN set -eux; \
 RUN set -eux; \
     apk add --no-cache --upgrade \
       'zlib=1.4-r0' \
+      'busybox=1.37.0-r32' \
+      'busybox-binsh=1.37.0-r32' \
+      'ssl_client=1.37.0-r32' \
       'libcrypto3=3.5.10-r0' \
       'libssl3=3.5.10-r0' \
       'libxslt=1.1.43-r4' \
       'krb5-libs=1.22.3-r0' \
       'libuuid=2.42.3-r1'; \
     installed_packages="$(apk info -v)"; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'busybox-1.37.0-r32'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'busybox-binsh-1.37.0-r32'; \
+    printf '%s\n' "$installed_packages" | grep -Fx 'ssl_client-1.37.0-r32'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'libcrypto3-3.5.10-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'libssl3-3.5.10-r0'; \
     printf '%s\n' "$installed_packages" | grep -Fx 'libxslt-1.1.43-r4'; \
