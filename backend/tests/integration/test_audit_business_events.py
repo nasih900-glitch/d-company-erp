@@ -138,11 +138,17 @@ async def test_semantic_read_filters_snapshot_legacy_compatibility_and_scope(
     assert catalogue.status_code == 200
     vocabulary = catalogue.json()
     assert vocabulary["version"] == 5
-    assert len(vocabulary["actions"]) == 32
+    assert len(vocabulary["actions"]) == 34
     definitions = {action["code"]: action for action in vocabulary["actions"]}
-    assert len(definitions) == 32
-    for code, category in (("POS-NVC", "pos"), ("POS-MSC", "pos"),
-                           ("STK-RCR", "inventory"), ("SHF-SWC", "pos")):
+    assert len(definitions) == 34
+    for code, category in (
+        ("POS-NVC", "pos"),
+        ("POS-MSC", "pos"),
+        ("STK-RCR", "inventory"),
+        ("SHF-SWC", "pos"),
+        ("GAM-MOV", "operations"),
+        ("GAM-SVC", "operations"),
+    ):
         assert definitions[code]["category"] == category
         assert definitions[code]["stages"] == ["committed"]
         assert definitions[code]["outcomes"] == ["completed"]

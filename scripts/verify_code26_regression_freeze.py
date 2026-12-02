@@ -4014,6 +4014,7 @@ REVIEWED_CODE30_4_BUILD88_SHA256 = {
     'backend/app/services/reports/station_hours.py': 'c874392e847b7f6f20461fd658bc30f865d025a435c25fe2ead243d867c39258',
     'backend/pyproject.toml': '4240a5f1bff90964882277eef642396fd941cdc48ec0696f217d04c503ac0ad3',
     'backend/tests/integration/fixtures/build86_pg16_restore_catalogue_pairs.json': 'd1899c6510695684441334c7ea0d5d1f22d231580b54cf4d0169995a6e9dd78d',
+    'backend/tests/integration/test_audit_business_events.py': '268f56d0505bc6d1f5b3a52e2c946f97cb5d5ce17a415336ffee2777eca38306',
     'backend/tests/integration/test_gaming_phase2_contracts.py': 'a216cca93d5b0b9dee656e3031f779a089a0fbb691c9f8056d4497eaa59d33e1',
     'backend/tests/integration/test_reports_overview.py': '8ed75a888d9435e9ebb062fd9efb4f6b1c80d367014365e8df648bdbd18c8e48',
     'backend/tests/unit/test_audit_business_catalogue.py': '7ede9db925216ce7b6ea91a5bc76d337bb2e5b48e1954cb23460685723e98745',
