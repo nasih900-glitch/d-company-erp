@@ -1,0 +1,38 @@
+[
+  [
+    "constraint|grn_action_decisions|grn_action_decisions_outcome_check|CHECK (outcome::text = ANY (ARRAY['accepted'::character varying, 'cancelled'::character varying]::text[]))",
+    "constraint|grn_action_decisions|grn_action_decisions_outcome_check|CHECK (outcome::text = ANY (ARRAY['accepted'::character varying::text, 'cancelled'::character varying::text]))"
+  ],
+  [
+    "constraint|grn_completion_proofs|grn_completion_proofs_profile_check|CHECK (profile::text = ANY (ARRAY['legacy'::character varying, 'wire_v1'::character varying]::text[]))",
+    "constraint|grn_completion_proofs|grn_completion_proofs_profile_check|CHECK (profile::text = ANY (ARRAY['legacy'::character varying::text, 'wire_v1'::character varying::text]))"
+  ],
+  [
+    "constraint|grn_recovery_sessions|grn_recovery_sessions_check1|CHECK (revoked_at IS NULL AND revocation_reason IS NULL OR revoked_at IS NOT NULL AND revoked_at >= issued_at AND (revocation_reason::text = ANY (ARRAY['locked'::character varying, 'replaced'::character varying]::text[])))",
+    "constraint|grn_recovery_sessions|grn_recovery_sessions_check1|CHECK (revoked_at IS NULL AND revocation_reason IS NULL OR revoked_at IS NOT NULL AND revoked_at >= issued_at AND (revocation_reason::text = ANY (ARRAY['locked'::character varying::text, 'replaced'::character varying::text])))"
+  ],
+  [
+    "constraint|paid_bill_action_decisions|paid_bill_action_decisions_outcome_check|CHECK (outcome::text = ANY (ARRAY['accepted'::character varying, 'cancelled'::character varying]::text[]))",
+    "constraint|paid_bill_action_decisions|paid_bill_action_decisions_outcome_check|CHECK (outcome::text = ANY (ARRAY['accepted'::character varying::text, 'cancelled'::character varying::text]))"
+  ],
+  [
+    "constraint|paid_bill_amendment_intents|paid_bill_amendment_intents_operation_check|CHECK (operation::text = ANY (ARRAY['decrease'::character varying, 'discard'::character varying]::text[]))",
+    "constraint|paid_bill_amendment_intents|paid_bill_amendment_intents_operation_check|CHECK (operation::text = ANY (ARRAY['decrease'::character varying::text, 'discard'::character varying::text]))"
+  ],
+  [
+    "constraint|paid_bill_amendment_intents|paid_bill_amendment_intents_refund_mode_check|CHECK (refund_mode::text = ANY (ARRAY['cash'::character varying, 'original'::character varying]::text[]))",
+    "constraint|paid_bill_amendment_intents|paid_bill_amendment_intents_refund_mode_check|CHECK (refund_mode::text = ANY (ARRAY['cash'::character varying::text, 'original'::character varying::text]))"
+  ],
+  [
+    "constraint|paid_bill_recovery_sessions|paid_bill_recovery_sessions_check1|CHECK (revoked_at IS NULL AND revocation_reason IS NULL OR revoked_at IS NOT NULL AND revoked_at >= issued_at AND (revocation_reason::text = ANY (ARRAY['locked'::character varying, 'replaced'::character varying]::text[])))",
+    "constraint|paid_bill_recovery_sessions|paid_bill_recovery_sessions_check1|CHECK (revoked_at IS NULL AND revocation_reason IS NULL OR revoked_at IS NOT NULL AND revoked_at >= issued_at AND (revocation_reason::text = ANY (ARRAY['locked'::character varying::text, 'replaced'::character varying::text])))"
+  ],
+  [
+    "constraint|pos_receipt_mistake_reports|ck_pos_receipt_mistake_reason|CHECK (reason::text = ANY (ARRAY['wrong_item'::character varying, 'wrong_payment_method'::character varying, 'no_funds_received'::character varying, 'other'::character varying]::text[]))",
+    "constraint|pos_receipt_mistake_reports|ck_pos_receipt_mistake_reason|CHECK (reason::text = ANY (ARRAY['wrong_item'::character varying::text, 'wrong_payment_method'::character varying::text, 'no_funds_received'::character varying::text, 'other'::character varying::text]))"
+  ],
+  [
+    "constraint|shift_start_work_cancellations|shift_start_work_cancellations_client_platform_check|CHECK (client_platform::text = ANY (ARRAY['web'::character varying, 'android'::character varying, 'ios'::character varying]::text[]))",
+    "constraint|shift_start_work_cancellations|shift_start_work_cancellations_client_platform_check|CHECK (client_platform::text = ANY (ARRAY['web'::character varying::text, 'android'::character varying::text, 'ios'::character varying::text]))"
+  ]
+]

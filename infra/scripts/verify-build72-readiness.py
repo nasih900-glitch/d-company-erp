@@ -181,7 +181,7 @@ def verify_tablet_capture_pair(before: dict, after: dict) -> None:
                 "selected tablet snapshots are unordered")
 
 
-def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime) -> None:
+def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime, *, build: int = 71) -> None:
     fence = tablet.get("close_fence")
     check_fields(fence, {"schema_version", "latest_shift_count", "later_shift_count", "normal_close_count",
                          "recovery_close_count", "shift", "normal_close"}, "tablet close fence")
@@ -208,10 +208,10 @@ def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime) -> N
             and audit["entity_type"] == "Shift" and audit["entity_id"] == shift["id"]
             and audit["actor_user_id"] == shift["closed_by"] == audit["after_closed_by"]
             and audit["client_platform"] == "android" and type(audit["client_version_code"]) is int
-            and audit["client_version_code"] == 71
+            and audit["client_version_code"] == build
             and (audit["action_code"], audit["stage"], audit["outcome"]) == ("SHF-CLS", "committed", "completed")
             and audit["before_status"] == "open" and audit["after_status"] == "closed",
-            "normal close is not completed Build 71 Android evidence from the real closer")
+            f"normal close is not completed Build {build} Android evidence from the real closer")
     key = shift["opening_action_id"]
     suffix = key.removeprefix("shift-open:") if isinstance(key, str) else ""
     require(isinstance(key, str) and key.startswith("shift-open:") and canonical_uuid(suffix)
@@ -230,15 +230,16 @@ def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime) -> N
     # local work is absent; compatible replay and optional upgrade preserve it.
 
 
-def verify_tablet(tablet: dict, installation_id: str, captured_at: datetime) -> None:
+def verify_tablet(tablet: dict, installation_id: str, captured_at: datetime, *, build: int = 71) -> None:
+    version = {71: "3.1.64", 86: "3.1.79"}[build]
     extended = isinstance(tablet, dict) and set(tablet) == TABLET_REPORT_FIELDS | TABLET_CLOSE_FIELDS
     check_fields(tablet, TABLET_REPORT_FIELDS | TABLET_CLOSE_FIELDS if extended else TABLET_REPORT_FIELDS, "current tablet")
     require(
         canonical_uuid(installation_id) and tablet["installation_id"] == installation_id
         and tablet["platform"] == "android" and type(tablet["version_code"]) is int
-        and tablet["version_code"] == 71 and tablet["version_name"] == "3.1.64"
+        and tablet["version_code"] == build and tablet["version_name"] == version
         and type(tablet["pending_outbox_count"]) is int and tablet["pending_outbox_count"] == 0,
-        "selected tablet is not Build 71 with a known empty outbox",
+        f"selected tablet is not Build {build} with a known empty outbox",
     )
     seen = utc_timestamp(tablet["last_seen_at"], "current tablet heartbeat")
     synced = utc_timestamp(tablet["last_successful_sync_at"], "current tablet sync")
@@ -251,7 +252,7 @@ def verify_tablet(tablet: dict, installation_id: str, captured_at: datetime) -> 
     if captured_at - MAX_TABLET_AGE <= synced:
         return  # Preserve the existing fresh known-zero report admission.
     require(extended, "selected tablet sync or heartbeat is stale or inconsistent")
-    verify_tablet_close(tablet, synced, observed)
+    verify_tablet_close(tablet, synced, observed, build=build)
 
 
 def _redis_paths(active: dict) -> tuple[Path, Path]:

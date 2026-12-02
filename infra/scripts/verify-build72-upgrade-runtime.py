@@ -29,32 +29,41 @@ RELEASE_BUILD = 86
 RELEASE_SCHEMA = "0105"
 CANDIDATE_SERVICES = ("postgres", "backend", "frontend", "caddy")
 RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 87: "3.1.80"}
+BUILD86_REVISION = "88f6c94c10065206c7433bf42b90b84fe254ca1e"
 
 
 def fixed_sha(value, label, size=64):
     READY["check_hex"](value, size, label)
 
 
-def inputs(path: Path, revision: str, digest: str | None) -> tuple[dict, str]:
+def inputs(path: Path, revision: str, digest: str | None, *, build: int = RELEASE_BUILD) -> tuple[dict, str]:
     record, actual_sha = read_root_document(path)
     require(digest is None or digest == actual_sha, "upgrade evidence changed")
-    READY["check_fields"](record, {
+    fields = {
         "schema_version", "candidate_revision", "tablet_installation_id", "owner_credential_file",
-        "candidate_source_archive_sha256",
-        "reviewed_runtime", "reviewed_runtime_sha256", "reviewed_prior_fleet", "reviewed_prior_fleet_sha256",
-    }, "upgrade evidence")
+        "candidate_source_archive_sha256", "reviewed_prior_fleet", "reviewed_prior_fleet_sha256",
+    }
+    if build == 87:
+        fields.add("predecessor_receipt_sha256")
+        fixed_sha(record["predecessor_receipt_sha256"], "accepted Build 86 receipt checksum")
+    else:
+        fields.update(("reviewed_runtime", "reviewed_runtime_sha256"))
+    READY["check_fields"](record, fields, "upgrade evidence")
     fixed_sha(revision, "candidate revision", size=40)
     require(type(record["schema_version"]) is int and record["schema_version"] == 1
             and record["candidate_revision"] == revision, "upgrade evidence is for another source revision")
     require(READY["canonical_uuid"](record["tablet_installation_id"]), "invalid selected tablet")
-    for key in ("reviewed_runtime", "reviewed_prior_fleet", "owner_credential_file"):
+    paths = ("reviewed_prior_fleet", "owner_credential_file") if build == 87 else (
+        "reviewed_runtime", "reviewed_prior_fleet", "owner_credential_file",
+    )
+    for key in paths:
         value = record[key]
         require(isinstance(value, str) and value and not any(char in value for char in "\0\n\r\t"),
                 "invalid private input path")
         path = Path(value)
         require(path.is_absolute() and str(path) == value and ".." not in path.parts, "noncanonical private input path")
     fixed_sha(record["candidate_source_archive_sha256"], "candidate source archive checksum")
-    for key in ("reviewed_runtime", "reviewed_prior_fleet"):
+    for key in fields & {"reviewed_runtime", "reviewed_prior_fleet"}:
         fixed_sha(record[f"{key}_sha256"], "reviewed input checksum")
     return record, actual_sha
 
@@ -199,19 +208,21 @@ SELECT jsonb_build_object('revisions', jsonb_agg(version_num)) FROM public.alemb
 
 
 def write_deployment_receipt(args, reviewed: dict) -> None:
+    build = getattr(args, "build", RELEASE_BUILD)
+    version = RETAINED_REDIS_RELEASES[build]
     retained, digest = read_root_document(args.baseline)
     require(digest == args.baseline_sha256, "sealed Redis baseline changed")
     verify_retained_redis(args.project, retained, reviewed["redis_receipt_sha256"])
     running = json.load(sys.stdin)
     rows = running["services"]
-    require(set(rows) == set(CANDIDATE_SERVICES) and running["version_name"] == RELEASE_VERSION
+    require(set(rows) == set(CANDIDATE_SERVICES) and running["version_name"] == version
             and running["source_git_sha"] == args.revision, "unexpected candidate running image inventory")
     expected = {name: rows[name]["image_id"] for name in CANDIDATE_SERVICES}
     for image in expected.values():
         READY["check_hex"](image, 64, "candidate running image", prefix="sha256:")
     verify_live_schema(args.project, expected["postgres"])
     payload = {
-        "schema_version": 1, "version_code": RELEASE_BUILD, "version_name": RELEASE_VERSION,
+        "schema_version": 1, "version_code": build, "version_name": version,
         "source_git_sha": args.revision, "source_archive_sha256": args.candidate_source_archive_sha256,
         "database_head": RELEASE_SCHEMA, "project": args.project, "repo_root": deployment_root(args.repo_root),
         "candidate_images": expected, "retained_redis": retained, "redis_receipt_sha256": reviewed["redis_receipt_sha256"],
@@ -236,7 +247,7 @@ def write_deployment_receipt(args, reviewed: dict) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def staging_identity(root: Path, revision: str, *, build: int = RELEASE_BUILD) -> tuple[str, dict, dict, str]:
+def read_deployment_receipt(root: Path, revision: str, build: int) -> tuple[dict, str]:
     require(type(build) is int and build in RETAINED_REDIS_RELEASES, "unsupported retained Redis release")
     version = RETAINED_REDIS_RELEASES[build]
     receipt, digest = read_root_document(deployment_receipt_path(revision))
@@ -256,6 +267,12 @@ def staging_identity(root: Path, revision: str, *, build: int = RELEASE_BUILD) -
     READY["check_fields"](expected, set(CANDIDATE_SERVICES), f"accepted Build {build} running images")
     for image in expected.values():
         READY["check_hex"](image, 64, f"accepted Build {build} running image", prefix="sha256:")
+    return receipt, digest
+
+
+def staging_identity(root: Path, revision: str, *, build: int = RELEASE_BUILD) -> tuple[str, dict, dict, str]:
+    receipt, digest = read_deployment_receipt(root, revision, build)
+    project, expected = receipt["project"], receipt["candidate_images"]
     redis = verify_retained_redis(project, receipt["retained_redis"], receipt["redis_receipt_sha256"])
     verify_live_schema(project, expected["postgres"])
     return project, expected, redis, digest
@@ -339,23 +356,59 @@ def verify_storage(args) -> None:
                     "restore prohibited on a different PostgreSQL data cluster or database")
 
 
+def successor_predecessor(args, record: dict) -> dict:
+    receipt, digest = read_deployment_receipt(args.repo_root, BUILD86_REVISION, RELEASE_BUILD)
+    require(digest == record["predecessor_receipt_sha256"] and receipt["project"] == args.project
+            and args.source_revision == BUILD86_REVISION
+            and args.source_archive_sha256 == receipt["source_archive_sha256"],
+            "Build 87 requires the accepted Build 86 receipt, project and source archive")
+    return receipt
+
+
+def verify_successor_capture(current: dict, record: dict, reviewed: dict) -> None:
+    require(current["image_ids"] == {**reviewed["candidate_images"],
+                                     "redis": reviewed["retained_redis"]["redis"]["image_id"]},
+            "Build 86 running images differ from the accepted deployment")
+    quiescence = run_path(str(SCRIPTS / "verify-production-business-quiescence.py"))
+    quiescence["verify_state"](current["business_quiescence"])
+    fleet = current["fleet"]
+    prior = checked_document(record["reviewed_prior_fleet"], record["reviewed_prior_fleet_sha256"])
+    READY["verify_fleet"](fleet, RELEASE_SCHEMA)
+    READY["verify_fleet"](prior, RELEASE_SCHEMA)
+    require(all(fleet[key] == prior[key] for key in READY["FLEET_OPAQUE"] | READY["FLEET_GUARD_HASHES"]),
+            "reviewed historical queues or their write guard changed")
+    READY["verify_tablet"](current["current_tablet"], record["tablet_installation_id"],
+                           READY["utc_timestamp"](current["captured_at"], "current evidence capture"), build=86)
+    require(all(row["installation_id"] != record["tablet_installation_id"] for row in fleet["nonzero_installations"]),
+            "selected tablet appears in the opaque pending fleet")
+
+
 def observe(args, record: dict) -> dict:
     require(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", args.project), "invalid production Compose project")
-    reviewed = checked_document(record["reviewed_runtime"], record["reviewed_runtime_sha256"])
+    is_successor = getattr(args, "build", RELEASE_BUILD) == 87
+    reviewed = successor_predecessor(args, record) if is_successor else checked_document(
+        record["reviewed_runtime"], record["reviewed_runtime_sha256"],
+    )
     redis, retained = redis_observation(service(args.project, "redis"))
     redis_records, receipt_hashes = receipts()
     if args.baseline is not None:
         expected, baseline_sha = read_root_document(args.baseline)
         require(baseline_sha == args.baseline_sha256 and retained == expected,
                 "running Redis or its sealed start identity changed during upgrade")
+    if is_successor:
+        require(retained == reviewed["retained_redis"] and receipt_hashes == reviewed["redis_receipt_sha256"],
+                "retained Redis differs from the accepted Build 86 deployment")
+        READY["verify_redis"](redis, retained["redis"]["image_id"], retained["redis"]["acl_sha256"], *redis_records)
     if args.phase == "redis-only":
         require(args.baseline is not None and receipt_hashes == reviewed["redis_receipt_sha256"],
                 "reviewed Redis repair receipts changed")
-        READY["verify_redis"](redis, reviewed["image_ids"]["redis"], reviewed["redis_acl_sha256"], *redis_records)
+        if not is_successor:
+            READY["verify_redis"](redis, reviewed["image_ids"]["redis"], reviewed["redis_acl_sha256"], *redis_records)
         return {"retained_redis": True}
 
-    require(args.source_revision == READY["BUILD71"] and args.source_archive_sha256 is not None,
-            "installed source is not the Build 71 predecessor")
+    if not is_successor:
+        require(args.source_revision == READY["BUILD71"] and args.source_archive_sha256 is not None,
+                "installed source is not the Build 71 predecessor")
     rows = {name: service(args.project, name) for name in READY["SERVICES"] - {"redis"}}
     for name, row in rows.items():
         if name == "postgres" or args.phase == "running":
@@ -386,10 +439,13 @@ def observe(args, record: dict) -> dict:
         "business_quiescence": business, "fleet": fleet,
         "current_tablet": tablet_after, "redis": redis,
     }
-    prior = checked_document(record["reviewed_prior_fleet"], record["reviewed_prior_fleet_sha256"])
-    READY["verify_evidence"](current, prior, redis_records, reviewed, receipt_hashes,
-                             candidate_revision=args.revision, installation_id=record["tablet_installation_id"],
-                             now=datetime.now(UTC))
+    if is_successor:
+        verify_successor_capture(current, record, reviewed)
+    else:
+        prior = checked_document(record["reviewed_prior_fleet"], record["reviewed_prior_fleet_sha256"])
+        READY["verify_evidence"](current, prior, redis_records, reviewed, receipt_hashes,
+                                 candidate_revision=args.revision, installation_id=record["tablet_installation_id"],
+                                 now=datetime.now(UTC))
     return {"current": current, "retained": retained, "storage": storage}
 
 
@@ -414,9 +470,10 @@ def main():
     parser.add_argument("--apk-root", type=Path)
     parser.add_argument("--caddy-config", type=Path)
     parser.add_argument("--repo-root", type=Path)
+    parser.add_argument("--build", type=int, choices=tuple(RETAINED_REDIS_RELEASES), default=RELEASE_BUILD)
     args = parser.parse_args()
     try:
-        record, digest = inputs(args.manifest, args.revision, args.manifest_sha256)
+        record, digest = inputs(args.manifest, args.revision, args.manifest_sha256, build=args.build)
         require(args.candidate_source_archive_sha256 == record["candidate_source_archive_sha256"],
                 "frozen candidate source archive differs from the reviewed source")
         if args.phase == "inputs":
@@ -425,7 +482,10 @@ def main():
             return
         require(args.manifest_sha256 is not None, "reviewed manifest digest is required")
         if args.phase == "deployment-receipt":
-            write_deployment_receipt(args, checked_document(record["reviewed_runtime"], record["reviewed_runtime_sha256"]))
+            reviewed = successor_predecessor(args, record) if args.build == 87 else checked_document(
+                record["reviewed_runtime"], record["reviewed_runtime_sha256"],
+            )
+            write_deployment_receipt(args, reviewed)
             return
         if args.phase == "connections":
             require(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", args.project), "invalid production Compose project")
@@ -437,7 +497,8 @@ def main():
         print(json.dumps(observe(args, record), sort_keys=True))
     except (OSError, KeyError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
         reason = str(error) if type(error) is ValueError else "malformed, unavailable or ambiguous evidence"
-        parser.exit(1, f"Build 72 upgrade runtime refused: {reason}.\n")
+        release = "Build 87" if args.build == 87 else "Build 72"
+        parser.exit(1, f"{release} upgrade runtime refused: {reason}.\n")
 
 
 if __name__ == "__main__":

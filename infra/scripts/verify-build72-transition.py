@@ -32,9 +32,10 @@ CATALOGUE_DELTA = {
     "trigger": ((0, EMPTY_SHA256), (87, "7e5c8fd0c445c42c512c17a724fbe01b5c4876841870c0d6a21848cccad16555")),
 }
 RESTORE_PAIRS = (SCRIPTS.parents[1] / "backend/tests/integration/fixtures/build71_pg16_restore_catalogue_pairs.json")
+SUCCESSOR_RESTORE_PAIRS = RESTORE_PAIRS.with_name("build86_pg16_restore_catalogue_pairs.json")
 
 
-def restore_catalogue(rows: list[str], path: Path = RESTORE_PAIRS) -> list[str]:
+def restore_catalogue(rows: list[str], path: Path = RESTORE_PAIRS, *, successor: bool = False) -> list[str]:
     historical = PREVIOUS["build65_runtime_support"]()["restore_catalogue"](rows)
     older_pairs = PREVIOUS["RESTORE_CHECK_PAIRS"]
     aliases = {value: live for live, restored in older_pairs for value in (live, restored)}
@@ -45,6 +46,10 @@ def restore_catalogue(rows: list[str], path: Path = RESTORE_PAIRS) -> list[str]:
     historical = [aliases.get(row, row) for row in historical]
     pairs = PREVIOUS["read"](path)
     REQUIRE(isinstance(pairs, list) and len(pairs) == 103, "reviewed PostgreSQL restore aliases changed")
+    if successor:
+        extra_pairs = PREVIOUS["read"](SUCCESSOR_RESTORE_PAIRS)
+        REQUIRE(isinstance(extra_pairs, list) and len(extra_pairs) == 9, "Build 86 restore aliases changed")
+        pairs.extend(extra_pairs)
 
     def identity(row):
         parts = row.split("|")
@@ -172,9 +177,41 @@ def verify_after(before, pre_fleet, after, post_fleet):
                 f"unexpected {name} catalogue delta")
 
 
-def image_override(attestation, retained):
+def verify_same_schema_before(before, fleet):
+    PREVIOUS["inventory"](before, "0105")
+    FLEET["verify_fleet"](fleet, "0105")
+
+
+def verify_same_schema_fleet(before, after):
+    FLEET["verify_fleet"](before, "0105")
+    FLEET["verify_fleet"](after, "0105")
+    REQUIRE(before == after, "preserved tablet fleet differs")
+
+
+def verify_same_schema_restore(before, restored):
+    PREVIOUS["inventory"](before, "0105")
+    PREVIOUS["inventory"](restored, "0105")
+    REQUIRE(before["database_identity"]["system_identifier"] == restored["database_identity"]["system_identifier"],
+            "restore occurred on a different PostgreSQL data cluster")
+    before_schema = before["schema_catalog_rows"]
+    restored_schema = restored["schema_catalog_rows"]
+    REQUIRE(before_schema == restored_schema
+            or restore_catalogue(before_schema, successor=True) == restore_catalogue(restored_schema, successor=True),
+            "restored schema differs from the quiesced database")
+    keys = ("tables", "sequences", "gaming_sessions_legacy_projection", "trigger_catalog_rows")
+    REQUIRE(all(before[key] == restored[key] for key in keys), "restored tables, sequences or triggers differ")
+
+
+def verify_same_schema_after(before, pre_fleet, after, post_fleet):
+    verify_same_schema_before(before, pre_fleet)
+    verify_same_schema_before(after, post_fleet)
+    REQUIRE(before == after, "same-schema upgrade changed the quiesced PostgreSQL inventory")
+    verify_same_schema_fleet(pre_fleet, post_fleet)
+
+
+def image_override(attestation, retained, *, version="3.1.79"):
     images = attestation["services"]
-    REQUIRE(attestation["version_name"] == "3.1.79" and set(images) == PREVIOUS["IMAGE_SERVICES"],
+    REQUIRE(attestation["version_name"] == version and set(images) == PREVIOUS["IMAGE_SERVICES"],
             "unexpected candidate version or service inventory")
     services = {service: {"image": row["image_id"]} for service, row in images.items()}
     services["redis"]["image"] = retained["redis"]["image_id"]
@@ -183,8 +220,8 @@ def image_override(attestation, retained):
     return {"services": services}
 
 
-def verify_compose(attestation, retained, base, pinned):
-    overrides = image_override(attestation, retained)["services"]
+def verify_compose(attestation, retained, base, pinned, *, version="3.1.79"):
+    overrides = image_override(attestation, retained, version=version)["services"]
     REQUIRE(set(base["services"]) == PREVIOUS["IMAGE_SERVICES"], "unexpected base service inventory")
     for service, override in overrides.items():
         base["services"][service].update(override)
@@ -193,6 +230,7 @@ def verify_compose(attestation, retained, base, pinned):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--same-schema-successor", action="store_true")
     sub = parser.add_subparsers(dest="mode", required=True)
     commands = {
         "pre": (verify_before, ("before", "pre_fleet")),
@@ -209,12 +247,22 @@ def main():
             command.add_argument(field)
     args = parser.parse_args()
     function, fields = commands[args.mode]
+    release = "Build 87" if args.same_schema_successor else "Build 72"
+    if args.same_schema_successor:
+        function = {
+            "pre": verify_same_schema_before,
+            "restore": verify_same_schema_restore,
+            "fleet-equal": verify_same_schema_fleet,
+            "post": verify_same_schema_after,
+            "image-override": lambda *values: image_override(*values, version="3.1.80"),
+            "compose": lambda *values: verify_compose(*values, version="3.1.80"),
+        }.get(args.mode, function)
     try:
         result = function(*(PREVIOUS["read"](getattr(args, field)) for field in fields))
     except (KeyError, OSError, TypeError):
-        parser.exit(1, "Build 72 transition refused: unreadable or invalid evidence.\n")
+        parser.exit(1, f"{release} transition refused: unreadable or invalid evidence.\n")
     except ValueError as error:
-        parser.exit(1, f"Build 72 transition refused: {error}.\n")
+        parser.exit(1, f"{release} transition refused: {error}.\n")
     print(json.dumps(result or {"status": "verified", "mode": args.mode}, sort_keys=True))
 
 

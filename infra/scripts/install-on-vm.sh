@@ -46,6 +46,7 @@ MAINTENANCE_CONFIRMED=false
 BUILD55_ACCEPTANCE_CREDENTIAL_FILE=""
 BUILD66_ACCEPTANCE_CREDENTIAL_FILE=""
 BUILD72_UPGRADE_EVIDENCE=""
+BUILD87_UPGRADE_EVIDENCE=""
 LEGACY_CODE14_REVISION=""
 LEGACY_CODE16_REVISION=""
 KNOWN_CODE14_REVISION="e5e90df5781e93681b8e9dcdd1ae9a6a5fb6a0b9"
@@ -76,6 +77,13 @@ while [ "$#" -gt 0 ]; do
         echo "Build72 requires exactly one absolute reviewed upgrade evidence path." >&2; exit 1
       fi
       BUILD72_UPGRADE_EVIDENCE=$2
+      shift 2
+      ;;
+    --build87-upgrade-evidence)
+      if [ "$#" -lt 2 ] || [[ "$2" != /* ]] || [ -n "$BUILD87_UPGRADE_EVIDENCE" ]; then
+        echo "Build87 requires exactly one absolute reviewed upgrade evidence path." >&2; exit 1
+      fi
+      BUILD87_UPGRADE_EVIDENCE=$2
       shift 2
       ;;
     --legacy-code16-revision)
@@ -158,7 +166,7 @@ refuse_unreviewed_successor() {
   fi
   # Read the executing source first: changing REPO_DIR, .env or CLI flags cannot
   # disguise this closed candidate as a historical or fresh-install release.
-  if [ "$script_version" = 3.1.80 ]; then
+  if [ "$script_version" = 3.1.80 ] && [ -z "${BUILD87_UPGRADE_EVIDENCE:-}" ]; then
     echo "Build87 production admission is closed: the existing Redis recreation hold requires a reviewed Build86-to-Build87 transition." >&2
     return 1
   fi
@@ -170,9 +178,13 @@ refuse_unreviewed_successor() {
     echo "Production repository source version could not be verified." >&2
     return 1
   fi
-  if [ "$repo_version" = 3.1.80 ]; then
-    echo "Build87 production admission is closed: the repository selects the candidate with an unresolved Redis recreation hold." >&2
-    return 1
+  if [ "$repo_version" = 3.1.80 ] || [ -n "${BUILD87_UPGRADE_EVIDENCE:-}" ]; then
+    if [ "$repo_version" != 3.1.80 ] || [ "$script_version" != 3.1.80 ] || \
+       [ "${MAINTENANCE_CONFIRMED:-false}" != true ] || [ ! -f .env ] || [ -L .env ] || \
+       [ -n "${BUILD72_UPGRADE_EVIDENCE:-}${BUILD55_ACCEPTANCE_CREDENTIAL_FILE:-}${BUILD66_ACCEPTANCE_CREDENTIAL_FILE:-}${LEGACY_CODE14_REVISION:-}${LEGACY_CODE16_REVISION:-}" ]; then
+      echo "Build87 production admission is closed: the Redis recreation hold requires its exact existing upgrade, maintenance confirmation and reviewed evidence." >&2
+      return 1
+    fi
   fi
   if [ "$repo_version" = 3.1.68 ] || [ "$script_version" = 3.1.68 ]; then
     echo "Build75 is a superseded tagged candidate; this installer admits only the reviewed successor." >&2
@@ -390,7 +402,11 @@ BUILD66_VERIFIER="$CANDIDATE_BUILD_ROOT/infra/scripts/verify-build66-transition.
 LEDGER_PROJECTION_SQL="$CANDIDATE_BUILD_ROOT/infra/scripts/verify-build66-shift-projection.sql"
 BUILD66_POST_PROOF_SUCCEEDED=false
 BUILD66_APP_WRITERS_STARTED=false
-BUILD72_EXACT_TRANSITION=false
+RETAINED_REDIS_TRANSITION=false
+BUILD87_SAME_SCHEMA=false
+RETAINED_REDIS_BUILD=86
+RETAINED_REDIS_EVIDENCE=""
+LEDGER_TRANSITION_OPTIONS=()
 TYPED_LEDGER_TRANSITION=false
 BUILD72_RUNTIME="$CANDIDATE_BUILD_ROOT/infra/scripts/verify-build72-upgrade-runtime.py"
 BUILD72_REDIS_BASELINE=""
@@ -413,7 +429,20 @@ if grep -qx 'APP_VERSION=3.1.64' "$CANDIDATE_BUILD_ROOT/.env.production.example"
     fi
   done
   TYPED_LEDGER_TRANSITION=true
-elif grep -qx 'APP_VERSION=3.1.79' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+elif grep -Eq '^APP_VERSION=3[.]1[.](79|80)$' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+  LEDGER_BUILD=Build72
+  RETAINED_REDIS_EVIDENCE="$BUILD72_UPGRADE_EVIDENCE"
+  if grep -qx 'APP_VERSION=3.1.80' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+    BUILD87_SAME_SCHEMA=true
+    LEDGER_BUILD=Build87
+    RETAINED_REDIS_BUILD=87
+    RETAINED_REDIS_EVIDENCE="$BUILD87_UPGRADE_EVIDENCE"
+    LEDGER_TRANSITION_OPTIONS=(--same-schema-successor)
+    build86_restore_pairs="$CANDIDATE_BUILD_ROOT/backend/tests/integration/fixtures/build86_pg16_restore_catalogue_pairs.json"
+    if [ ! -f "$build86_restore_pairs" ] || [ -L "$build86_restore_pairs" ]; then
+      echo "Frozen Build86 PostgreSQL restore evidence is incomplete or linked." >&2; exit 1
+    fi
+  fi
   BUILD66_VERIFIER="$CANDIDATE_BUILD_ROOT/infra/scripts/verify-build72-transition.py"
   LEDGER_PROJECTION_SQL="$BUILD45_PENDING_STATE_SQL"
   for release_input in "$BUILD66_VERIFIER" "$BUILD72_RUNTIME" \
@@ -421,38 +450,41 @@ elif grep -qx 'APP_VERSION=3.1.79' "$CANDIDATE_BUILD_ROOT/.env.production.exampl
     "$CANDIDATE_BUILD_ROOT/infra/scripts/verify-build72-readiness.py" \
     "$CANDIDATE_BUILD_ROOT/backend/tests/integration/fixtures/build71_pg16_restore_catalogue_pairs.json"; do
     if [ ! -f "$release_input" ] || [ -L "$release_input" ]; then
-      echo "Frozen Build72 transition proof is incomplete or linked." >&2; exit 1
+      echo "Frozen $LEDGER_BUILD transition proof is incomplete or linked." >&2; exit 1
     fi
   done
   if [ "$(stat -Lc '%u:%g:%a:%h' .env)" != "0:0:600:1" ]; then
-    echo "Build72 requires a private root-owned existing production environment." >&2; exit 1
+    echo "$LEDGER_BUILD requires a private root-owned existing production environment." >&2; exit 1
   fi
-  build72_inputs=$(python3 "$BUILD72_RUNTIME" inputs --manifest "$BUILD72_UPGRADE_EVIDENCE" --revision "$CURRENT_REVISION" \
+  build72_inputs=$(python3 "$BUILD72_RUNTIME" inputs --build "$RETAINED_REDIS_BUILD" --manifest "$RETAINED_REDIS_EVIDENCE" --revision "$CURRENT_REVISION" \
     --candidate-source-archive-sha256 "$CANDIDATE_SOURCE_ARCHIVE_SHA256")
   BUILD72_EVIDENCE_SHA256=${build72_inputs%%$'\n'*}
   BUILD66_ACCEPTANCE_CREDENTIAL_FILE=${build72_inputs#*$'\n'}
-  BUILD72_EXACT_TRANSITION=true
+  RETAINED_REDIS_TRANSITION=true
   TYPED_LEDGER_TRANSITION=true
   BUILD72_COMPOSE_NO_DEPS=(--no-deps)
-  LEDGER_BUILD=Build72
 elif [ -n "$BUILD66_ACCEPTANCE_CREDENTIAL_FILE" ]; then
   echo "The typed Build66 Owner input cannot select another release path." >&2; exit 1
 fi
 
+verify_ledger_transition() {
+  python3 "$BUILD66_VERIFIER" "${LEDGER_TRANSITION_OPTIONS[@]}" "$@"
+}
+
 build72_runtime() {
   local phase=$1
   shift
-  python3 "$BUILD72_RUNTIME" "$phase" --manifest "$BUILD72_UPGRADE_EVIDENCE" \
+  python3 "$BUILD72_RUNTIME" "$phase" --manifest "$RETAINED_REDIS_EVIDENCE" --build "$RETAINED_REDIS_BUILD" \
     --manifest-sha256 "$BUILD72_EVIDENCE_SHA256" --revision "$CURRENT_REVISION" \
     --candidate-source-archive-sha256 "$CANDIDATE_SOURCE_ARCHIVE_SHA256" \
     --project "$DEPLOY_PROJECT_NAME" --source-revision "$PRIOR_REVISION" \
     --source-archive-sha256 "$PRIOR_SOURCE_ARCHIVE_SHA256" --postgres "$EXISTING_POSTGRES_CONTAINER" \
     --storage-baseline "$BUILD72_STORAGE_BASELINE" --storage-baseline-sha256 "$BUILD72_STORAGE_BASELINE_SHA256" \
-    --apk-root "$ANDROID_RELEASE_ROOT" "$@"
+    --apk-root "$ANDROID_RELEASE_ROOT" --repo-root "$REPO_DIR" "$@"
 }
 
 verify_build72_retained_redis() {
-  [ "$BUILD72_EXACT_TRANSITION" != true ] || \
+  [ "$RETAINED_REDIS_TRANSITION" != true ] || \
     build72_runtime redis-only --baseline "$BUILD72_REDIS_BASELINE" \
       --baseline-sha256 "$BUILD72_REDIS_BASELINE_SHA256" >/dev/null
 }
@@ -514,7 +546,7 @@ wait_for_build66_owner_input() {
 capture_build66_state() {
   local container=$1 database=$2 sql=$3 output=$4
   local psql_options=()
-  if [ "$BUILD72_EXACT_TRANSITION" = true ] && [ "$sql" = "$BUILD55_TRANSITION_SQL" ]; then
+  if [ "$RETAINED_REDIS_TRANSITION" = true ] && [ "$BUILD87_SAME_SCHEMA" != true ] && [ "$sql" = "$BUILD55_TRANSITION_SQL" ]; then
     psql_options+=(--set=build72_grn_observation=on)
   fi
   (umask 077; docker exec -i "$container" \
@@ -556,7 +588,7 @@ stop_build66_services() {
 restore_build66_database() {
   local container=$1 dump=$2
   local -a stopped=(caddy backend frontend)
-  if [ "$BUILD72_EXACT_TRANSITION" != true ]; then stopped+=(redis); fi
+  if [ "$RETAINED_REDIS_TRANSITION" != true ]; then stopped+=(redis); fi
   build66_services_are_stopped "${stopped[@]}" && verify_build72_retained_redis && \
     docker exec "$container" psql -U erp -d postgres -v ON_ERROR_STOP=1 -c \
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'erp' AND pid <> pg_backend_pid()" >/dev/null && \
@@ -610,8 +642,8 @@ echo
 
 # ----- 1. Docker -----
 if ! command -v docker >/dev/null 2>&1; then
-  if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
-    echo "Build72 requires the existing Docker host and cannot install it." >&2; exit 1
+  if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
+    echo "$LEDGER_BUILD requires the existing Docker host and cannot install it." >&2; exit 1
   fi
   echo "==> Installing Docker…"
   apt-get update -qq
@@ -1031,7 +1063,15 @@ print(json.dumps({"services": services}, sort_keys=True))
 PYPRIORIMAGES
     chmod 600 "$BUILD55_PRIOR_IMAGE_OVERRIDE"
   elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
-    if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+    if [ "$BUILD87_SAME_SCHEMA" = true ]; then
+      if [ "$PRIOR_REVISION" != 88f6c94c10065206c7433bf42b90b84fe254ca1e ] || \
+         [ "$PRIOR_APP_VERSION" != 3.1.79 ] || [ "$PRIOR_DB_HEAD" != 0105 ] || \
+         [ -n "$LEGACY_MINIO_CONTAINER" ] || [ "${#EXPECTED_SERVICES[@]}" -ne 5 ] || \
+         [ "${#RUNNING_CONTAINER_IDS[@]}" -ne 5 ] || \
+         ! git diff --quiet "$PRIOR_REVISION" "$CURRENT_REVISION" -- backend/alembic android-native/app/schemas; then
+        echo "Build87 requires the exact Build86 runtime and unchanged PostgreSQL and Android schemas." >&2; exit 1
+      fi
+    elif [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       if [ "$PRIOR_REVISION" != b9b19bd2462e0f417922849a455e12116e8207e2 ] || \
          [ "$PRIOR_APP_VERSION" != 3.1.64 ] || [ "$PRIOR_DB_HEAD" != 0095 ] || \
          [ -n "$LEGACY_MINIO_CONTAINER" ] || [ "${#EXPECTED_SERVICES[@]}" -ne 5 ] || \
@@ -1157,7 +1197,7 @@ ensure_input_accept() {
        return "$check_status" ;;
   esac
 }
-if [ "$BUILD72_EXACT_TRANSITION" != true ]; then
+if [ "$RETAINED_REDIS_TRANSITION" != true ]; then
   echo "==> Opening ports 80 + 443 in iptables (Oracle Cloud fix)…"
   ensure_input_accept -p tcp -m state --state NEW -m tcp --dport 80 -j ACCEPT
   ensure_input_accept -p tcp -m state --state NEW -m tcp --dport 443 -j ACCEPT
@@ -1335,7 +1375,7 @@ handle_install_failure() {
     # attested prior image before it touches the logical backup.
     if [ "${TYPED_LEDGER_TRANSITION:-false}" = true ]; then
       rollback_stopped_services=(caddy backend frontend postgres)
-      if [ "${BUILD72_EXACT_TRANSITION:-false}" != true ]; then rollback_stopped_services+=(redis); fi
+      if [ "${RETAINED_REDIS_TRANSITION:-false}" != true ]; then rollback_stopped_services+=(redis); fi
       if stop_build66_services "${rollback_stopped_services[@]}" && verify_build72_retained_redis; then
         echo "==> Verified candidate services stopped before $LEDGER_BUILD rollback." >&2
       else
@@ -1458,7 +1498,7 @@ handle_install_failure() {
       elif [ "${TYPED_LEDGER_TRANSITION:-false}" = true ]; then
         prior_compose+=(-f "$BUILD66_RUNTIME_OVERRIDE" -f "$BUILD66_PRIOR_IMAGE_OVERRIDE")
       fi
-      if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+      if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
         build72_start_postgres "${PRIOR_SERVICE_IMAGE_IDS[postgres]}" "${prior_compose[@]}" || rollback_succeeded=false
       else
         "${prior_compose[@]}" up -d --no-build --pull never --force-recreate postgres || rollback_succeeded=false
@@ -1496,12 +1536,12 @@ handle_install_failure() {
       done
     fi
     if [ "$rollback_succeeded" = true ]; then
-      if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+      if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
         if ! build72_runtime postgres-before-restore --container-id "$rollback_postgres" \
               --image-id "${PRIOR_SERVICE_IMAGE_IDS[postgres]}" || \
            { [ "$BUILD72_MIGRATION_STARTED" = true ] && \
              ! restore_build66_database "$rollback_postgres" "$UPGRADE_SNAPSHOT/database.dump"; }; then
-          echo "Build72 rollback could not verify retained PostgreSQL storage or complete the database restore." >&2
+          echo "$LEDGER_BUILD rollback could not verify retained PostgreSQL storage or complete the database restore." >&2
           rollback_succeeded=false
         fi
       elif [ "${TYPED_LEDGER_TRANSITION:-false}" = true ]; then
@@ -1548,12 +1588,12 @@ handle_install_failure() {
         if [ "$rollback_succeeded" = true ] && [ "${TYPED_LEDGER_TRANSITION:-false}" = true ]; then
           capture_build66_state "$rollback_postgres" erp "$BUILD55_TRANSITION_SQL" \
             "$UPGRADE_SNAPSHOT/build66-rollback.json" && \
-          python3 "$BUILD66_VERIFIER" restore "$BUILD66_PRE_STATE" \
+          verify_ledger_transition restore "$BUILD66_PRE_STATE" \
             "$UPGRADE_SNAPSHOT/build66-rollback.json" || rollback_succeeded=false
-          if [ "$rollback_succeeded" = true ] && [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+          if [ "$rollback_succeeded" = true ] && [ "$RETAINED_REDIS_TRANSITION" = true ]; then
             capture_build66_state "$rollback_postgres" erp "$BUILD45_PENDING_STATE_SQL" \
               "$UPGRADE_SNAPSHOT/build72-rollback-fleet.json" && \
-            python3 "$BUILD66_VERIFIER" fleet-equal "$LEDGER_PRE_PROJECTION" "$UPGRADE_SNAPSHOT/build72-rollback-fleet.json" && \
+            verify_ledger_transition fleet-equal "$LEDGER_PRE_PROJECTION" "$UPGRADE_SNAPSHOT/build72-rollback-fleet.json" && \
             verify_build72_retained_redis || rollback_succeeded=false
           fi
         fi
@@ -1634,7 +1674,7 @@ handle_install_failure() {
     if [ "$rollback_succeeded" = true ]; then
       PRIOR_NON_POSTGRES_SERVICES=()
       for service in "${PRIOR_INTERNAL_SERVICES[@]}"; do
-        if [ "$BUILD72_EXACT_TRANSITION" = true ] && [ "$service" = redis ]; then continue; fi
+        if [ "$RETAINED_REDIS_TRANSITION" = true ] && [ "$service" = redis ]; then continue; fi
         case "$service" in
           postgres|caddy) continue ;;
           *) PRIOR_NON_POSTGRES_SERVICES+=("$service") ;;
@@ -1695,7 +1735,7 @@ handle_install_failure() {
       capture_build66_runtime "$rollback_backend" "$UPGRADE_SNAPSHOT/build66-rollback-runtime.json" && \
       cmp -s "$BUILD66_RUNTIME_OVERRIDE" "$UPGRADE_SNAPSHOT/build66-rollback-runtime.json" || rollback_succeeded=false
     fi
-    if [ "$rollback_succeeded" = true ] && [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+    if [ "$rollback_succeeded" = true ] && [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       verify_build72_prior_backend "$rollback_backend" && \
       build72_start_caddy "${PRIOR_SERVICE_IMAGE_IDS[caddy]}" "$PRIOR_SOURCE_ROOT/infra/caddy/Caddyfile" \
         "${prior_compose[@]}" || rollback_succeeded=false
@@ -1753,7 +1793,7 @@ handle_install_failure() {
     echo "Fresh-install acceptance failed; public ingress remains closed." >&2
   elif [ "${MAINTENANCE_ACTIVE:-false}" = true ]; then
     echo "==> Pre-promotion failure: restarting the unchanged prior containers." >&2
-    if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+    if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       if verify_build72_retained_redis && \
          docker start "${EXISTING_CONTAINER_BY_SERVICE[backend]}" "${EXISTING_CONTAINER_BY_SERVICE[frontend]}" >/dev/null && \
          verify_build72_prior_backend "${EXISTING_CONTAINER_BY_SERVICE[backend]}" && \
@@ -1761,7 +1801,7 @@ handle_install_failure() {
         echo "==> Unchanged prior ingress restarted after verification." >&2
       else
         stop_build66_services caddy backend frontend
-        echo "Build72 could not verify the unchanged prior runtime; keep public ingress closed." >&2
+        echo "$LEDGER_BUILD could not verify the unchanged prior runtime; keep public ingress closed." >&2
       fi
     else
       for prior_container in "${RUNNING_CONTAINER_IDS[@]}"; do
@@ -1791,10 +1831,10 @@ else
 fi
 bash "$PREPARE_ENV_TOOL" \
   "$SOURCE_ENV" "$ENV_CANDIDATE" "$DOMAIN" "$CURRENT_REVISION"
-if [ "$BUILD72_EXACT_TRANSITION" = true ] && \
+if [ "$RETAINED_REDIS_TRANSITION" = true ] && \
    ! cmp -s <(sed -e '/^APP_VERSION=/d' -e '/^APP_REVISION=/d' "$UPGRADE_SNAPSHOT/.env") \
             <(sed -e '/^APP_VERSION=/d' -e '/^APP_REVISION=/d' "$ENV_CANDIDATE"); then
-  echo "Build72 requires unchanged live environment values, including the retained Redis credential." >&2; exit 1
+  echo "$LEDGER_BUILD requires unchanged live environment values, including the retained Redis credential." >&2; exit 1
 fi
 
 echo
@@ -2058,7 +2098,7 @@ if [ -n "$EXISTING_POSTGRES_CONTAINER" ]; then
     exit 1
   fi
   verify_production_business_quiescence "before maintenance"
-  if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+  if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
     BUILD72_REDIS_BASELINE="$UPGRADE_SNAPSHOT/build72-retained-redis.json"
     BUILD72_STORAGE_BASELINE="$UPGRADE_SNAPSHOT/build72-running.json"
     "${candidate_compose[@]}" --env-file "$ENV_CANDIDATE" config --format json | build72_runtime connections
@@ -2081,7 +2121,7 @@ if [ -n "$EXISTING_POSTGRES_CONTAINER" ]; then
     exit 1
   fi
   verify_production_business_quiescence "after writer stop"
-  if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+  if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
     build72_runtime stopped --baseline "$BUILD72_REDIS_BASELINE" \
       --baseline-sha256 "$BUILD72_REDIS_BASELINE_SHA256" --caddy-config "$PRIOR_SOURCE_ROOT/infra/caddy/Caddyfile" \
       > "$UPGRADE_SNAPSHOT/build72-stopped.json"
@@ -2141,15 +2181,15 @@ PYIDENTITY
     BUILD66_PRE_STATE="$UPGRADE_SNAPSHOT/build66-transition-before.json"
     LEDGER_PRE_PROJECTION="$UPGRADE_SNAPSHOT/build66-shifts-before.json"
     capture_build66_state "$EXISTING_POSTGRES_CONTAINER" erp "$BUILD55_TRANSITION_SQL" "$BUILD66_PRE_STATE"
-    if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+    if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["current"]["fleet"], sort_keys=True))' \
         < "$UPGRADE_SNAPSHOT/build72-stopped.json" > "$LEDGER_PRE_PROJECTION"
     else
       capture_build66_state "$EXISTING_POSTGRES_CONTAINER" erp "$LEDGER_PROJECTION_SQL" "$LEDGER_PRE_PROJECTION"
     fi
-    python3 "$BUILD66_VERIFIER" pre "$BUILD66_PRE_STATE" "$LEDGER_PRE_PROJECTION"
+    verify_ledger_transition pre "$BUILD66_PRE_STATE" "$LEDGER_PRE_PROJECTION"
     (umask 077; sha256sum "$BUILD66_PRE_STATE" "$LEDGER_PRE_PROJECTION" > "$UPGRADE_SNAPSHOT/build66-baseline.sha256")
-    if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+    if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       sha256sum "$BUILD72_REDIS_BASELINE" "$UPGRADE_SNAPSHOT/build72-running.json" "$UPGRADE_SNAPSHOT/build72-stopped.json" \
         >> "$UPGRADE_SNAPSHOT/build66-baseline.sha256"
     fi
@@ -2998,11 +3038,11 @@ PYIDENTITY
     verify_build66_baseline_seal
     capture_build66_state "$EXISTING_POSTGRES_CONTAINER" "$VERIFY_DATABASE" "$BUILD55_TRANSITION_SQL" \
       "$UPGRADE_SNAPSHOT/build66-backup-restore.json"
-    python3 "$BUILD66_VERIFIER" restore "$BUILD66_PRE_STATE" "$UPGRADE_SNAPSHOT/build66-backup-restore.json"
-    if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+    verify_ledger_transition restore "$BUILD66_PRE_STATE" "$UPGRADE_SNAPSHOT/build66-backup-restore.json"
+    if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       capture_build66_state "$EXISTING_POSTGRES_CONTAINER" "$VERIFY_DATABASE" "$BUILD45_PENDING_STATE_SQL" \
         "$UPGRADE_SNAPSHOT/build72-backup-restore-fleet.json"
-      python3 "$BUILD66_VERIFIER" fleet-equal "$LEDGER_PRE_PROJECTION" "$UPGRADE_SNAPSHOT/build72-backup-restore-fleet.json"
+      verify_ledger_transition fleet-equal "$LEDGER_PRE_PROJECTION" "$UPGRADE_SNAPSHOT/build72-backup-restore-fleet.json"
       verify_build72_retained_redis
     fi
   fi
@@ -3106,17 +3146,17 @@ elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
   build66_base="$UPGRADE_SNAPSHOT/build66-compose-base.json"
   build66_pinned="$UPGRADE_SNAPSHOT/build66-compose-pinned.json"
   retained_redis_input=()
-  if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+  if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
     verify_build72_retained_redis
     retained_redis_input=("$BUILD72_REDIS_BASELINE")
   fi
   (umask 077
     printf '%s\n' "$CANDIDATE_IMAGE_ATTESTATION" > "$BUILD66_ATTESTATION"
-    python3 "$BUILD66_VERIFIER" image-override "$BUILD66_ATTESTATION" "${retained_redis_input[@]}" > "$BUILD66_OVERRIDE"
+    verify_ledger_transition image-override "$BUILD66_ATTESTATION" "${retained_redis_input[@]}" > "$BUILD66_OVERRIDE"
     "${candidate_compose[@]}" --env-file .env config --format json > "$build66_base")
   build66_compose=("${candidate_compose[@]}" -f "$BUILD66_OVERRIDE")
   (umask 077; "${build66_compose[@]}" --env-file .env config --format json > "$build66_pinned")
-  python3 "$BUILD66_VERIFIER" compose "$BUILD66_ATTESTATION" "${retained_redis_input[@]}" "$build66_base" "$build66_pinned"
+  verify_ledger_transition compose "$BUILD66_ATTESTATION" "${retained_redis_input[@]}" "$build66_base" "$build66_pinned"
   chmod 400 "$BUILD66_OVERRIDE" "$BUILD66_ATTESTATION"
   candidate_compose=("${build66_compose[@]}")
   printf -v OPERATIONS_COMPOSE_COMMAND \
@@ -3125,7 +3165,7 @@ elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
     "$BUILD66_RUNTIME_OVERRIDE" "$BUILD66_OVERRIDE" "$REPO_DIR/.env"
 
   expected_postgres=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["postgres"]["image_id"])' "$BUILD66_ATTESTATION")
-  if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+  if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
     build72_start_postgres "$expected_postgres" "${candidate_compose[@]}" --env-file .env
   else
     "${candidate_compose[@]}" --env-file .env up -d --no-build --pull never postgres
@@ -3140,13 +3180,15 @@ elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
     if [ "$attempt" -eq 120 ]; then echo "$LEDGER_BUILD PostgreSQL is not ready." >&2; exit 1; fi
     sleep 1
   done
-  if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+  if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
     capture_build66_state "$BUILD66_POSTGRES" erp "$BUILD55_TRANSITION_SQL" "$UPGRADE_SNAPSHOT/build66-rebound.json"
     cmp -s "$BUILD66_PRE_STATE" "$UPGRADE_SNAPSHOT/build66-rebound.json"
     verify_build72_retained_redis
-    BUILD72_MIGRATION_STARTED=true
-    "${candidate_compose[@]}" --env-file .env run --pull never --rm --no-deps \
-      --entrypoint python backend -m alembic upgrade 0105
+    if [ "$BUILD87_SAME_SCHEMA" != true ]; then
+      BUILD72_MIGRATION_STARTED=true
+      "${candidate_compose[@]}" --env-file .env run --pull never --rm --no-deps \
+        --entrypoint python backend -m alembic upgrade 0105
+    fi
   else
     capture_build66_state "$BUILD66_POSTGRES" erp "$LEDGER_PROJECTION_SQL" "$UPGRADE_SNAPSHOT/build66-rebound.json"
     if ! cmp -s "$LEDGER_PRE_PROJECTION" "$UPGRADE_SNAPSHOT/build66-rebound.json"; then
@@ -3160,7 +3202,7 @@ elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
   capture_build66_state "$BUILD66_POSTGRES" erp "$BUILD55_TRANSITION_SQL" "$build66_after"
   capture_build66_state "$BUILD66_POSTGRES" erp "$LEDGER_PROJECTION_SQL" "$build66_after_shift"
   verify_build66_baseline_seal
-  (umask 077; python3 "$BUILD66_VERIFIER" post "$BUILD66_PRE_STATE" "$LEDGER_PRE_PROJECTION" \
+  (umask 077; verify_ledger_transition post "$BUILD66_PRE_STATE" "$LEDGER_PRE_PROJECTION" \
     "$build66_after" "$build66_after_shift" > "$UPGRADE_SNAPSHOT/build66-post-verification.json")
   verify_build72_retained_redis
   BUILD66_POST_PROOF_SUCCEEDED=true
@@ -3328,7 +3370,7 @@ elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
   BUILD66_APP_WRITERS_STARTED=true
 fi
 LIVE_PARITY_SERVICES=(postgres redis backend frontend)
-if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
   LIVE_PARITY_SERVICES=(postgres backend frontend)
   "${candidate_compose[@]}" --env-file .env \
     up -d --no-build --pull never --no-deps backend frontend
@@ -3341,7 +3383,7 @@ CANDIDATE_REDIS_CONTAINER_IDS=()
 while IFS= read -r container_id; do
   [ -n "$container_id" ] && CANDIDATE_REDIS_CONTAINER_IDS+=("$container_id")
 done < <("${candidate_compose[@]}" --env-file .env ps -q redis)
-if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
   verify_build72_retained_redis
 elif [ "${#CANDIDATE_REDIS_CONTAINER_IDS[@]}" -ne 1 ] || \
    [ "$(docker inspect --format '{{.Image}}' \
@@ -3787,7 +3829,7 @@ if [ -n "$UPGRADE_SNAPSHOT" ] && [ "$TYPED_LEDGER_TRANSITION" = false ]; then
   # DNS/TLS was already proven against the unchanged domain before maintenance.
   trap handle_post_ingress_failure EXIT
 fi
-if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
   build72_caddy_image=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["caddy"]["image_id"])' \
     <<< "$CANDIDATE_IMAGE_ATTESTATION")
   build72_start_caddy "$build72_caddy_image" "$CANDIDATE_BUILD_ROOT/infra/caddy/Caddyfile" "${candidate_compose[@]}" --env-file .env
@@ -3830,9 +3872,9 @@ if [ "$BUILD55_EXACT_TRANSITION" = true ]; then
     --actual-runtime "$UPGRADE_SNAPSHOT/build55-runtime-after-ingress.json" \
     --identity "$UPGRADE_SNAPSHOT/build55-identity.json" > "$UPGRADE_SNAPSHOT/build55-runtime-after-ingress-verification.json"
 fi
-if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
   build72_runtime deployment-receipt --baseline "$BUILD72_REDIS_BASELINE" \
-    --baseline-sha256 "$BUILD72_REDIS_BASELINE_SHA256" --repo-root "$REPO_DIR" <<< "$running_release_attestation"
+    --baseline-sha256 "$BUILD72_REDIS_BASELINE_SHA256" <<< "$running_release_attestation"
 else
   printf '%s\n' "$running_release_attestation"
 fi
@@ -3847,7 +3889,7 @@ else
   LOGIN_HANDOFF="  Existing owner credentials were retained and are not displayed."
 fi
 STOP_COMMAND_SERVICES=""
-if [ "$BUILD72_EXACT_TRANSITION" = true ]; then
+if [ "$RETAINED_REDIS_TRANSITION" = true ]; then
   STOP_COMMAND_SERVICES=" caddy backend frontend postgres"
   echo "==> Redis was preserved. Its existing recreation hold still applies to operational commands."
 fi

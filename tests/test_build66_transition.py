@@ -146,13 +146,13 @@ def test_installer_orders_quiescence_backup_migration_and_ingress():
         'public --require-owner --domain',
         'MAINTENANCE_ACTIVE=true',
         'verify_production_business_quiescence "after writer stop"',
-        '"$BUILD66_VERIFIER" pre "$BUILD66_PRE_STATE"',
-        '"$BUILD66_VERIFIER" restore "$BUILD66_PRE_STATE" "$UPGRADE_SNAPSHOT/build66-backup-restore.json"',
+        'verify_ledger_transition pre "$BUILD66_PRE_STATE"',
+        'verify_ledger_transition restore "$BUILD66_PRE_STATE" "$UPGRADE_SNAPSHOT/build66-backup-restore.json"',
         'echo "==> Candidate environment promoted atomically."',
-        '"$BUILD66_VERIFIER" compose "$BUILD66_ATTESTATION"',
+        'verify_ledger_transition compose "$BUILD66_ATTESTATION"',
         'build66-rebound.json',
         'backend -m alembic upgrade 0095',
-        '"$BUILD66_VERIFIER" post "$BUILD66_PRE_STATE"',
+        'verify_ledger_transition post "$BUILD66_PRE_STATE"',
         'BUILD66_APP_WRITERS_STARTED=true',
         'up -d --no-build --pull never postgres redis backend frontend',
         'internal-probe --require-owner --container-id "$BUILD66_BACKEND"',
@@ -347,7 +347,7 @@ set -u
 fault=$1
 BUILD66_APP_WRITERS_STARTED=$2
 ENV_CANDIDATE= VERIFY_DATABASE= EXISTING_POSTGRES_CONTAINER=
-BUILD55_EXACT_TRANSITION=false TYPED_LEDGER_TRANSITION=true BUILD72_EXACT_TRANSITION=false PROMOTION_COMPLETE=true
+BUILD55_EXACT_TRANSITION=false TYPED_LEDGER_TRANSITION=true RETAINED_REDIS_TRANSITION=false PROMOTION_COMPLETE=true
 LEDGER_BUILD=Build66
 CODE30_2_CLEANUP_WINDOW_ACTIVE=false CODE30_2_CLEANUP_SUCCEEDED=false
 UPGRADE_SNAPSHOT=$PWD DEPLOY_PROJECT_NAME=synthetic ROLLBACK_STATE_MANIFEST_DIGEST=

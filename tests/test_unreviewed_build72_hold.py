@@ -101,6 +101,15 @@ def test_build87_source_cannot_enter_generic_installer_with_redis_recreation_hol
         assert not trace.exists()
 
 
+@pytest.mark.parametrize("existing_env, confirmed, expected", [(True, True, 0), (False, True, 1), (True, False, 1)])
+def test_build87_selects_the_guarded_existing_upgrade(tmp_path, existing_env, confirmed, expected):
+    result, _ = _run(tmp_path, "3.1.80", "3.1.80", existing_env=existing_env, environment={
+        "MAINTENANCE_CONFIRMED": "true" if confirmed else "false",
+        "BUILD87_UPGRADE_EVIDENCE": "/reviewed/build87.json",
+    })
+    assert result.returncode == expected, result.stderr
+
+
 def test_matching_historical_sources_are_not_selected_as_the_successor(tmp_path):
     result, _ = _run(tmp_path, "3.1.64", "3.1.64")
     assert result.returncode == 0, result.stderr

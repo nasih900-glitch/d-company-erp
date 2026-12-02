@@ -553,6 +553,31 @@ def test_normal_close_admits_exact_shift_without_requiring_audit_after_close(evi
     assert evidence[0]["fleet"]["pending_outbox_count"] == 5
 
 
+def test_build87_admits_normal_build86_close_with_unchanged_historical_fleet(evidence, normally_closed_tablet, monkeypatch):
+    current = evidence[0]
+    current["fleet"]["database_revision"] = "0105"
+    normally_closed_tablet.update(version_code=86, version_name="3.1.79")
+    close = normally_closed_tablet["close_fence"]["normal_close"]
+    close["client_version_code"] = 86
+    reviewed = {
+        "candidate_images": {key: value for key, value in current["image_ids"].items() if key != "redis"},
+        "retained_redis": {"redis": {"image_id": current["image_ids"]["redis"]}},
+    }
+    record = {"tablet_installation_id": TABLET, "reviewed_prior_fleet": "/test/fleet",
+              "reviewed_prior_fleet_sha256": "a" * 64}
+    known_fleet = copy.deepcopy(current["fleet"])
+    verify_capture = UPGRADE_RUNTIME["verify_successor_capture"]
+    monkeypatch.setitem(verify_capture.__globals__, "checked_document", lambda *args: known_fleet)
+    verify_capture(current, record, reviewed)
+    close["client_version_code"] = 71
+    with pytest.raises(ValueError, match="completed Build 86 Android evidence"):
+        verify_capture(current, record, reviewed)
+    close["client_version_code"] = 86
+    current["fleet"]["client_installation_guard_function_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="historical queues or their write guard changed"):
+        verify_capture(current, record, reviewed)
+
+
 def test_normal_close_has_no_age_cap_but_capture_is_fresh(evidence, normally_closed_tablet):
     for field in ("last_successful_sync_at", "last_seen_at"):
         normally_closed_tablet[field] = normally_closed_tablet[field].replace("2026-11-16", "2020-01-01")

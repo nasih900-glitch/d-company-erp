@@ -28,15 +28,22 @@ launch and replay without clearing local data. Confirm Build 86 clients can
 still run normal workflows against the candidate runtime before installing
 Build 87.
 
-The Build 86 deployment retained the specific live Redis service under an
-existing recreation hold. Build 87 cannot use the generic installer path
-while that hold applies. Review the current deployment receipt, the Redis
-container/image/volume/ACL identity, the database at Alembic 0105, and the
-fleet evidence, including unresolved historical queues. Rehearse the
-guarded Build 86-to-87 transition on an isolated copy with the same storage
-and queue rules. The transition must retain Redis while the hold applies
-and verify backup, restore, retained business data, and current runtime and
-rollback identities without repurposing Build 71 transition evidence.
+The Build 86 deployment retained the live Redis service under a recreation
+hold. Build 87 uses the guarded existing-install path with
+`--maintenance-confirmed --build87-upgrade-evidence /absolute/private/manifest.json`.
+It keeps Redis running and uses Alembic 0105 on both sides of the cutover.
+Rehearse the guarded transition and backup restore in isolation before using it
+in production.
+
+Use a private, root-owned manifest containing `schema_version` (1),
+`candidate_revision`, `candidate_source_archive_sha256`,
+`predecessor_receipt_sha256`, `tablet_installation_id`,
+`reviewed_prior_fleet`, `reviewed_prior_fleet_sha256`, and
+`owner_credential_file`. The predecessor hash binds the existing accepted
+Build 86 deployment receipt. The reviewed fleet snapshot binds the known
+historical pending rows and their database write guard. The selected Build 86
+tablet needs a known-empty report with either a fresh sync or evidence of
+normal shift closure. Use the existing short-lived Owner acceptance input.
 
 Use the reviewed transition in a quiet shop window. After verifying the
 matching live runtime, stage the exact signed APK and manifest inactive
