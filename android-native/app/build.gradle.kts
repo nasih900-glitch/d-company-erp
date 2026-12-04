@@ -86,7 +86,7 @@ android {
         // Room 58 under a direct version code so CI and upgrade checks cannot
         // produce different identities from a local Gradle property.
         versionCode = 90
-        versionName = "3.1.83"
+        versionName = "3.1.84"
         buildConfigField("boolean", "DIRECT_UPDATES_ENABLED", "false")
         buildConfigField("String", "DISTRIBUTION_CHANNEL", buildConfigString("play"))
 

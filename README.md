@@ -127,9 +127,9 @@ separately identified prototype, not another supported ERP app.
   links only to the live web ERP and verified artifacts from the official GitHub repository.
 
 Tagging a release that exactly matches the Android `versionName` triggers
-`.github/workflows/release.yml`. The local release candidate is `3.1.83`,
+`.github/workflows/release.yml`. The local release candidate is `3.1.84`,
 Android installation build `90`, Room `58` and Alembic `0105`.
-See the [candidate record](docs/V3_1_83_RELEASE_CANDIDATE.md) for the
+See the [candidate record](docs/V3_1_84_RELEASE_CANDIDATE.md) for the
 coordinated release scope and pending evidence.
 The candidate also carries separately scoped, image-bound security assessments
 and readonly PostgreSQL configuration admission checks; scanner thresholds,

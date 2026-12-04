@@ -166,7 +166,7 @@ refuse_unreviewed_successor() {
   fi
   # Read the executing source first: changing REPO_DIR, .env or CLI flags cannot
   # disguise this closed candidate as a historical or fresh-install release.
-  if [ "$script_version" = 3.1.83 ] && [ -z "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
+  if [ "$script_version" = 3.1.84 ] && [ -z "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
     echo "Build90 production admission is closed: the existing Redis recreation hold requires a reviewed Build86-to-Build90 transition." >&2
     return 1
   fi
@@ -190,8 +190,12 @@ refuse_unreviewed_successor() {
     echo "Build89 did not pass the release gates; this installer admits the corrected successor." >&2
     return 1
   fi
-  if [ "$repo_version" = 3.1.83 ] || [ -n "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
-    if [ "$repo_version" != 3.1.83 ] || [ "$script_version" != 3.1.83 ] || \
+  if [ "$script_version" = 3.1.83 ] || [ "$repo_version" = 3.1.83 ]; then
+    echo "Build90 version 3.1.83 is superseded by the corrected patch." >&2
+    return 1
+  fi
+  if [ "$repo_version" = 3.1.84 ] || [ -n "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
+    if [ "$repo_version" != 3.1.84 ] || [ "$script_version" != 3.1.84 ] || \
        [ "${MAINTENANCE_CONFIRMED:-false}" != true ] || [ ! -f .env ] || [ -L .env ] || \
        [ -n "${BUILD72_UPGRADE_EVIDENCE:-}${BUILD55_ACCEPTANCE_CREDENTIAL_FILE:-}${BUILD66_ACCEPTANCE_CREDENTIAL_FILE:-}${LEGACY_CODE14_REVISION:-}${LEGACY_CODE16_REVISION:-}" ]; then
       echo "Build90 production admission is closed: the Redis recreation hold requires its exact existing upgrade, maintenance confirmation and reviewed evidence." >&2
@@ -437,10 +441,10 @@ if grep -qx 'APP_VERSION=3.1.64' "$CANDIDATE_BUILD_ROOT/.env.production.example"
     fi
   done
   TYPED_LEDGER_TRANSITION=true
-elif grep -Eq '^APP_VERSION=3[.]1[.](79|83)$' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+elif grep -Fqx -e 'APP_VERSION=3.1.79' -e 'APP_VERSION=3.1.84' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
   LEDGER_BUILD=Build72
   RETAINED_REDIS_EVIDENCE="$BUILD72_UPGRADE_EVIDENCE"
-  if grep -qx 'APP_VERSION=3.1.83' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+  if grep -qx 'APP_VERSION=3.1.84' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
     BUILD90_SAME_SCHEMA=true
     LEDGER_BUILD=Build90
     RETAINED_REDIS_BUILD=90

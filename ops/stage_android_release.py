@@ -563,8 +563,10 @@ def _inspect_running_release(payload: dict[str, Any]) -> dict[str, Any]:
         raise AndroidReleaseStagingError("Build 88 did not pass the release gates")
     if version == "3.1.82" or code == 89:
         raise AndroidReleaseStagingError("Build 89 did not pass the release gates")
-    if version == "3.1.83" or code == 90:
-        if version != "3.1.83" or type(code) is not int or code != 90:
+    if version == "3.1.83":
+        raise AndroidReleaseStagingError("Build 90 version 3.1.83 is superseded by the corrected patch")
+    if version == "3.1.84" or code == 90:
+        if version != "3.1.84" or type(code) is not int or code != 90:
             raise AndroidReleaseStagingError("Build 90 staging requires its exact Android version pair")
     if version == "3.1.80" or code == 87:
         raise AndroidReleaseStagingError("Build 87 is a superseded unsigned candidate")

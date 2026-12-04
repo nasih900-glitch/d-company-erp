@@ -81,7 +81,7 @@ def test_either_executing_or_repository_successor_source_closes_admission(tmp_pa
 
 @pytest.mark.parametrize(
     ("script_version", "repo_version", "reads_repository"),
-    [("3.1.83", "3.1.83", False), ("3.1.83", "3.1.79", False), ("3.1.79", "3.1.83", True)],
+    [("3.1.84", "3.1.84", False), ("3.1.84", "3.1.79", False), ("3.1.79", "3.1.84", True)],
 )
 def test_build90_source_cannot_enter_generic_installer_with_redis_recreation_hold(
     tmp_path, script_version, repo_version, reads_repository,
@@ -103,23 +103,50 @@ def test_build90_source_cannot_enter_generic_installer_with_redis_recreation_hol
 
 @pytest.mark.parametrize("existing_env, confirmed, expected", [(True, True, 0), (False, True, 1), (True, False, 1)])
 def test_build90_selects_the_guarded_existing_upgrade(tmp_path, existing_env, confirmed, expected):
-    result, _ = _run(tmp_path, "3.1.83", "3.1.83", existing_env=existing_env, environment={
+    result, _ = _run(tmp_path, "3.1.84", "3.1.84", existing_env=existing_env, environment={
         "MAINTENANCE_CONFIRMED": "true" if confirmed else "false",
         "BUILD90_UPGRADE_EVIDENCE": "/reviewed/build90.json",
     })
     assert result.returncode == expected, result.stderr
 
 
+@pytest.mark.parametrize(("version", "expected_build"), [("3.1.79", "72"), ("3.1.83", ""), ("3.1.84", "90")])
+def test_installer_selects_correct_retained_redis_route(tmp_path, version, expected_build):
+    source = INSTALLER.read_text()
+    start = source.index("elif grep", source.index("TYPED_LEDGER_TRANSITION=true\n"))
+    end = source.index("    build86_restore_pairs=", start)
+    route = source[start:end].removeprefix("elif ")
+    (tmp_path / ".env.production.example").write_text(f"APP_VERSION={version}\n")
+    result = subprocess.run(
+        ["bash", "-eu", "-c", "LEDGER_BUILD=; if " + route + '  fi; fi; printf %s "${LEDGER_BUILD#Build}"'],
+        env={**os.environ, "CANDIDATE_BUILD_ROOT": str(tmp_path), "BUILD72_UPGRADE_EVIDENCE": "older",
+             "BUILD90_UPGRADE_EVIDENCE": "candidate"},
+        capture_output=True, text=True, check=True,
+    )
+    assert result.stdout == expected_build
+
+
 @pytest.mark.parametrize(("held_version", "held_build"), [("3.1.81", 88), ("3.1.82", 89)])
 @pytest.mark.parametrize("held_is_executing", [False, True])
 def test_build90_refuses_failed_source(tmp_path, held_version, held_build, held_is_executing):
-    script_version, repo_version = (held_version, "3.1.83") if held_is_executing else ("3.1.83", held_version)
+    script_version, repo_version = (held_version, "3.1.84") if held_is_executing else ("3.1.84", held_version)
     result, _ = _run(tmp_path, script_version, repo_version, existing_env=True, environment={
         "MAINTENANCE_CONFIRMED": "true",
         "BUILD90_UPGRADE_EVIDENCE": "/reviewed/build90.json",
     })
     assert result.returncode != 0
     assert f"Build{held_build} did not pass the release gates" in result.stderr
+
+
+@pytest.mark.parametrize(("script_version", "repo_version"), [
+    ("3.1.83", "3.1.83"), ("3.1.83", "3.1.84"), ("3.1.84", "3.1.83"),
+])
+def test_original_build90_remains_closed_even_with_guarded_inputs(tmp_path, script_version, repo_version):
+    result, _ = _run(tmp_path, script_version, repo_version, existing_env=True, environment={
+        "MAINTENANCE_CONFIRMED": "true", "BUILD90_UPGRADE_EVIDENCE": "/reviewed/build90.json",
+    })
+    assert result.returncode == 1
+    assert "3.1.83 is superseded" in result.stderr
 
 
 def test_matching_historical_sources_are_not_selected_as_the_successor(tmp_path):

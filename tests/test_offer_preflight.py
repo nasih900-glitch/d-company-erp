@@ -33,7 +33,7 @@ def test_rehearsal_requires_an_explicit_throwaway_database(monkeypatch, capsys, 
 
 def test_preflight_refuses_a_checkout_that_changed_during_checks(monkeypatch, capsys):
     snapshots = iter([("original", ""), ("new", "")])
-    monkeypatch.setattr(sys, "argv", ["run_offer_preflight.py", "--tag", "v3.1.83"])
+    monkeypatch.setattr(sys, "argv", ["run_offer_preflight.py", "--tag", "v3.1.84"])
     monkeypatch.setattr(preflight, "checkout_state", lambda: next(snapshots))
     monkeypatch.setattr(preflight, "run_check", lambda *args, **kwargs: True)
     monkeypatch.setattr(preflight, "run_one_test", lambda *args, **kwargs: True)

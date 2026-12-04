@@ -1339,9 +1339,13 @@ class AndroidReleaseStagingTest(unittest.TestCase):
         with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Build 89 did not pass the release gates"):
             staging._inspect_running_release({"version_name": "3.1.82", "version_code": 89})
 
+    def test_original_build90_cannot_stage_once_superseded(self):
+        with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "3.1.83 is superseded"):
+            staging._inspect_running_release({"version_name": "3.1.83", "version_code": 90})
+
     def test_build90_requires_exact_version_pair_before_runtime_inspection(self):
         with patch.object(staging, "inspect_release_pair") as inspect:
-            for version, code in (("3.1.83", 85), ("3.1.84", 90), ("3.1.83", 90.0)):
+            for version, code in (("3.1.84", 85), ("3.1.85", 90), ("3.1.84", 90.0)):
                 with self.subTest(version=version, code=code):
                     with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair"):
                         staging._inspect_running_release(
@@ -1350,7 +1354,7 @@ class AndroidReleaseStagingTest(unittest.TestCase):
             inspect.assert_not_called()
 
     def test_build90_staging_fails_closed_without_its_own_retained_redis_receipt(self):
-        payload = {"version_name": "3.1.83", "version_code": 90, "source_git_sha": "1" * 40}
+        payload = {"version_name": "3.1.84", "version_code": 90, "source_git_sha": "1" * 40}
         with (
             patch.object(staging, "run_path", return_value={"staging_identity": Mock(side_effect=FileNotFoundError)}) as verifier,
             patch.object(staging, "inspect_release_pair") as inspect,
@@ -1363,7 +1367,7 @@ class AndroidReleaseStagingTest(unittest.TestCase):
             inspect.assert_not_called()
 
     def test_build90_staging_checks_candidate_images_and_retains_proven_redis(self):
-        payload = {"version_name": "3.1.83", "version_code": 90, "source_git_sha": "1" * 40}
+        payload = {"version_name": "3.1.84", "version_code": 90, "source_git_sha": "1" * 40}
         images = {name: "sha256:" + "2" * 64 for name in ("postgres", "backend", "frontend", "caddy")}
         retained_redis = {"version_name": "3.1.64", "retained": True}
         running = {"services": {name: {"image_id": image} for name, image in images.items()}}
@@ -1374,7 +1378,7 @@ class AndroidReleaseStagingTest(unittest.TestCase):
         ):
             result = staging._inspect_running_release(payload)
         identity.assert_called_once_with(Path(staging.DEFAULT_REMOTE_ROOT), payload["source_git_sha"], build=90)
-        self.assertEqual(inspect.call_args.args[2:4], ("3.1.83", payload["source_git_sha"]))
+        self.assertEqual(inspect.call_args.args[2:4], ("3.1.84", payload["source_git_sha"]))
         self.assertEqual(inspect.call_args.kwargs["expected_images"], running)
         self.assertEqual(result["services"]["redis"], retained_redis)
         self.assertEqual(result["deployment_receipt_sha256"], "3" * 64)
