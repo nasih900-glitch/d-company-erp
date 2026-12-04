@@ -295,8 +295,9 @@ def test_upgrade_samples_live_services_before_and_after_writer_shutdown(evidence
     monkeypatch.setitem(scope, "sealed_storage", lambda args: running["storage"])
     monkeypatch.setitem(scope, "redis_observation", lambda row: (current["redis"], retained.copy()))
     monkeypatch.setitem(scope, "query", query)
-    def selected_tablet(container, installation):
+    def selected_tablet(container, installation, *, build86_start_work):
         assert (container, installation) == ("postgres", TABLET)
+        assert not build86_start_work
         samples.append("tablet")
         return copy.deepcopy(current["current_tablet"])
 
@@ -588,6 +589,98 @@ def test_normal_close_has_no_age_cap_but_capture_is_fresh(evidence, normally_clo
     verify(evidence)
 
 
+@pytest.fixture()
+def adopted_build86_tablet(normally_closed_tablet):
+    tablet = normally_closed_tablet
+    tablet.update(version_code=86, version_name="3.1.79")
+    fence = tablet["close_fence"]
+    shift = fence["shift"]
+    fence["normal_close"].update(client_version_code=86,
+                                 client_action_id="shift-close:88888888-8888-4888-8888-888888888888")
+    branch = "99999999-9999-4999-8999-999999999999"
+    opener = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    fence["start_work_origin"] = {
+        "branch_id": branch, "opened_by": opener,
+        "receipts": [{
+            "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "shift_id": shift["id"],
+            "company_id": shift["company_id"], "branch_id": branch, "terminal_id": shift["terminal_id"],
+            "actor_user_id": opener, "installation_id": TABLET, "action_key": shift["opening_action_id"],
+            "request_path": "/api/v1/pos/shifts/start-work",
+        }],
+    }
+    return tablet
+
+
+def test_adopted_close_accepts_same_installation_start_work_and_preserves_the_actor(adopted_build86_tablet):
+    READINESS["verify_tablet"](adopted_build86_tablet, TABLET, NOW, build=86)
+    fence = adopted_build86_tablet["close_fence"]
+    assert fence["start_work_origin"]["opened_by"] != fence["normal_close"]["actor_user_id"]
+
+
+@pytest.mark.parametrize("field", [
+    "id", "shift_id", "company_id", "branch_id", "terminal_id", "actor_user_id", "installation_id",
+    "action_key", "request_path",
+])
+def test_adopted_close_requires_exact_start_work_origin(adopted_build86_tablet, field):
+    receipt = adopted_build86_tablet["close_fence"]["start_work_origin"]["receipts"][0]
+    receipt[field] = "bad-id" if field == "id" else "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    with pytest.raises(ValueError, match="Start Work receipt"):
+        READINESS["verify_tablet"](adopted_build86_tablet, TABLET, NOW, build=86)
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_adopted_close_requires_one_receipt(adopted_build86_tablet, count):
+    adopted_build86_tablet["close_fence"]["start_work_origin"]["receipts"] *= count
+    with pytest.raises(ValueError, match="one Start Work receipt"):
+        READINESS["verify_tablet"](adopted_build86_tablet, TABLET, NOW, build=86)
+
+
+@pytest.mark.parametrize("key", [TABLET, None, "shift-open:" + TABLET, "shift-close:bad",
+                                 "shift-close:11111111-1111-1111-8111-111111111111"])
+def test_adopted_close_rejects_malformed_action(adopted_build86_tablet, key):
+    adopted_build86_tablet["close_fence"]["normal_close"]["client_action_id"] = key
+    with pytest.raises(ValueError, match="canonical close action"):
+        READINESS["verify_tablet"](adopted_build86_tablet, TABLET, NOW, build=86)
+
+
+def test_adopted_close_cannot_use_unextended_proof_or_legacy_client(adopted_build86_tablet):
+    tablet = adopted_build86_tablet
+    origin = tablet["close_fence"].pop("start_work_origin")
+    with pytest.raises(ValueError, match="does not match the retained opening action"):
+        READINESS["verify_tablet"](tablet, TABLET, NOW, build=86)
+    tablet.update(version_code=71, version_name="3.1.64")
+    tablet["close_fence"]["normal_close"]["client_version_code"] = 71
+    tablet["close_fence"]["start_work_origin"] = origin
+    with pytest.raises(ValueError, match="tablet close fence fields changed"):
+        READINESS["verify_tablet"](tablet, TABLET, NOW, build=71)
+
+
+@pytest.mark.parametrize(("location", "value"), [
+    (("pending_outbox_count",), 1),
+    (("close_fence", "later_shift_count"), 1),
+    (("close_fence", "normal_close_count"), 2),
+    (("close_fence", "recovery_close_count"), 1),
+    (("close_fence", "normal_close", "outcome"), "failed"),
+    (("close_fence", "normal_close", "actor_user_id"), TABLET),
+    (("close_fence", "shift", "opening_client_installation_id"), "cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+    (("close_fence", "shift", "opening_protocol_revision"), 0),
+])
+def test_adopted_close_keeps_existing_close_guards(adopted_build86_tablet, location, value):
+    where = adopted_build86_tablet
+    for field in location[:-1]:
+        where = where[field]
+    where[location[-1]] = value
+    with pytest.raises(ValueError):
+        READINESS["verify_tablet"](adopted_build86_tablet, TABLET, NOW, build=86)
+
+
+def test_changed_start_work_receipt_rejects_capture_pair(adopted_build86_tablet):
+    before = copy.deepcopy(adopted_build86_tablet)
+    adopted_build86_tablet["close_fence"]["start_work_origin"]["receipts"].clear()
+    with pytest.raises(ValueError, match="changed during capture"):
+        READINESS["verify_tablet_capture_pair"](before, adopted_build86_tablet)
+
+
 def test_normal_close_accepts_later_successful_zero_report(evidence, normally_closed_tablet):
     normally_closed_tablet["last_successful_sync_at"] = "2026-11-16T23:00:00Z"
     normally_closed_tablet["last_seen_at"] = "2026-11-16T23:00:01Z"
@@ -668,13 +761,15 @@ def test_capture_pair_allows_only_forward_server_capture_time(normally_closed_ta
     READINESS["verify_tablet_capture_pair"](normally_closed_tablet, after)
 
 
-def test_tablet_capture_uses_one_readonly_snapshot_and_selected_parameter(monkeypatch):
+@pytest.mark.parametrize("build86_start_work", [False, True])
+def test_tablet_capture_uses_one_readonly_snapshot_and_selected_parameter(monkeypatch, build86_start_work):
     scope = UPGRADE_RUNTIME["tablet"].__globals__
     calls = []
     monkeypatch.setitem(scope, "query", lambda *args: calls.append(args) or {"captured": True})
-    assert scope["tablet"]("postgres-id", TABLET) == {"captured": True}
-    container, sql, option, selected = calls.pop()
+    assert scope["tablet"]("postgres-id", TABLET, build86_start_work=build86_start_work) == {"captured": True}
+    container, sql, option, selected, *flags = calls.pop()
     assert container == "postgres-id" and option == "-v" and selected == "selected=" + TABLET
+    assert flags == (["-v", "build86_start_work=1"] if build86_start_work else [])
     assert "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;" in sql
     assert "installation_id = :'selected'::uuid" in sql
     assert "ORDER BY created_at DESC, id DESC" in sql

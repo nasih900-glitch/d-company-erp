@@ -53,7 +53,25 @@ SELECT jsonb_build_object(
                 ) FROM audit_log a WHERE a.entity_id = s.id::text AND a.action = 'shift_closed'
                 ORDER BY a.id DESC LIMIT 1
             )
-        ) FROM latest s
+        )
+\if :{?build86_start_work}
+        -- Build 86 has atomic Start Work receipts. Earlier schemas do not.
+        -- Two rows suffice to prove ambiguity; never choose between them.
+        || jsonb_build_object('start_work_origin', jsonb_build_object(
+            'branch_id', s.branch_id, 'opened_by', s.opened_by,
+            'receipts', (
+                SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id), '[]'::jsonb)
+                FROM (
+                    SELECT id, company_id, branch_id, terminal_id, installation_id,
+                           shift_id, actor_user_id, action_key, request_path
+                    FROM shift_start_work_receipts
+                    WHERE shift_id = s.id
+                    ORDER BY id LIMIT 2
+                ) r
+            )
+        ))
+\endif
+        FROM latest s
     )
 ) FROM selected c;
 COMMIT;

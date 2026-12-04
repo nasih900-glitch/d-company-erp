@@ -181,10 +181,32 @@ def verify_tablet_capture_pair(before: dict, after: dict) -> None:
                 "selected tablet snapshots are unordered")
 
 
+def verify_adopted_start_work(origin: dict, shift: dict, close_key: object) -> None:
+    check_fields(origin, {"branch_id", "opened_by", "receipts"}, "Build 86 Start Work origin")
+    rows = origin["receipts"]
+    require(isinstance(rows, list) and len(rows) == 1, "adopted close needs one Start Work receipt")
+    receipt = rows[0]
+    expected = {
+        "company_id": shift["company_id"], "branch_id": origin["branch_id"], "terminal_id": shift["terminal_id"],
+        "installation_id": shift["opening_client_installation_id"], "shift_id": shift["id"],
+        "actor_user_id": origin["opened_by"], "action_key": shift["opening_action_id"],
+        "request_path": "/api/v1/pos/shifts/start-work",
+    }
+    check_fields(receipt, set(expected) | {"id"}, "Build 86 Start Work receipt")
+    require(canonical_uuid(receipt["id"]) and canonical_uuid(origin["opened_by"]) and canonical_uuid(origin["branch_id"])
+            and all(receipt[key] == value for key, value in expected.items()),
+            "Start Work receipt does not match the opening scope and action")
+    suffix = close_key.removeprefix("shift-close:") if isinstance(close_key, str) else ""
+    require(canonical_uuid(suffix) and UUID(suffix).version == 4 and close_key == "shift-close:" + suffix,
+            "adopted close has no canonical close action")
+
+
 def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime, *, build: int = 71) -> None:
     fence = tablet.get("close_fence")
+    has_origin = build == 86 and isinstance(fence, dict) and "start_work_origin" in fence
     check_fields(fence, {"schema_version", "latest_shift_count", "later_shift_count", "normal_close_count",
-                         "recovery_close_count", "shift", "normal_close"}, "tablet close fence")
+                         "recovery_close_count", "shift", "normal_close"} | ({"start_work_origin"} if has_origin else set()),
+                 "tablet close fence")
     require(type(fence["schema_version"]) is int and fence["schema_version"] == 1
             and all(type(fence[key]) is int and fence[key] == expected for key, expected in (
                 ("latest_shift_count", 1), ("later_shift_count", 0),
@@ -215,8 +237,12 @@ def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime, *, b
     key = shift["opening_action_id"]
     suffix = key.removeprefix("shift-open:") if isinstance(key, str) else ""
     require(isinstance(key, str) and key.startswith("shift-open:") and canonical_uuid(suffix)
-            and UUID(suffix).version == 4 and audit["client_action_id"] == "shift-close:" + suffix,
-            "normal close action does not match the retained opening action")
+            and UUID(suffix).version == 4, "invalid retained opening action")
+    if audit["client_action_id"] != "shift-close:" + suffix:
+        # The verified Build 86 predecessor enforces the opening installation
+        # before committing shift_closed. An adopted shift gets a new local close UUID.
+        require(has_origin, "normal close action does not match the retained opening action")
+        verify_adopted_start_work(fence["start_work_origin"], shift, audit["client_action_id"])
     opened = utc_timestamp(shift["opened_at"], "shift opening")
     received = utc_timestamp(shift["opening_received_at"], "shift opening receipt")
     created = utc_timestamp(shift["created_at"], "shift creation")

@@ -254,8 +254,8 @@ def main():
             "restore": verify_same_schema_restore,
             "fleet-equal": verify_same_schema_fleet,
             "post": verify_same_schema_after,
-            "image-override": lambda *values: image_override(*values, version="3.1.83"),
-            "compose": lambda *values: verify_compose(*values, version="3.1.83"),
+            "image-override": lambda *values: image_override(*values, version="3.1.84"),
+            "compose": lambda *values: verify_compose(*values, version="3.1.84"),
         }.get(args.mode, function)
     try:
         result = function(*(PREVIOUS["read"](getattr(args, field)) for field in fields))

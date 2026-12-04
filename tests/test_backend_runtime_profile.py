@@ -186,6 +186,7 @@ def test_psycopg_must_use_the_locked_binary_implementation(profile, monkeypatch,
     ('3.1.81', '3.1.81', '0105'),
     ('3.1.82', '3.1.82', '0105'),
     ('3.1.83', '3.1.83', '0105'),
+    ('3.1.84', '3.1.84', '0105'),
     ('3.1.9999', '3.1.9999', None),
 ])
 def test_runtime_revision_is_bound_to_installed_and_configured_identity(profile, installed, configured, expected):
@@ -310,7 +311,7 @@ def test_scanner_child_failure_propagates_through_actual_find(tmp_path, before_w
     assert 'UNREACHABLE' not in completed.stdout
 
 
-@pytest.mark.parametrize('version,expected', [('3.1.57', 7), ('3.1.58', 7), ('3.1.59', 7), ('3.1.60', 7), ('3.1.61', 7), ('3.1.62', 7), ('3.1.63', 7), ('3.1.64', 7), ('3.1.65', 7), ('3.1.66', 7), ('3.1.67', 7), ('3.1.68', 7), ('3.1.69', 7), ('3.1.70', 7), ('3.1.71', 7), ('3.1.72', 7), ('3.1.73', 7), ('3.1.74', 7), ('3.1.75', 7), ('3.1.76', 7), ('3.1.77', 7), ('3.1.78', 7), ('3.1.79', 7), ('3.1.80', 7), ('3.1.81', 7), ('3.1.82', 7), ('3.1.83', 7), ('3.1.44', 0), ('3.1.45', 0), ('3.1.46', 0)])
+@pytest.mark.parametrize('version,expected', [('3.1.57', 7), ('3.1.58', 7), ('3.1.59', 7), ('3.1.60', 7), ('3.1.61', 7), ('3.1.62', 7), ('3.1.63', 7), ('3.1.64', 7), ('3.1.65', 7), ('3.1.66', 7), ('3.1.67', 7), ('3.1.68', 7), ('3.1.69', 7), ('3.1.70', 7), ('3.1.71', 7), ('3.1.72', 7), ('3.1.73', 7), ('3.1.74', 7), ('3.1.75', 7), ('3.1.76', 7), ('3.1.77', 7), ('3.1.78', 7), ('3.1.79', 7), ('3.1.80', 7), ('3.1.81', 7), ('3.1.82', 7), ('3.1.83', 7), ('3.1.84', 7), ('3.1.44', 0), ('3.1.45', 0), ('3.1.46', 0)])
 def test_new_profile_is_mandatory_only_for_current_runtime(version, expected, tmp_path):
     source = (ROOT / 'infra/scripts/verify-production-runtime-images.sh').read_text()
     marker = '# The final-image profile is mandatory for Builds 64 through 90.'
@@ -328,10 +329,10 @@ def test_build75_requires_both_final_image_trust_and_runtime_profile_gates():
     conditions = [line for line in source.splitlines() if line.startswith('if [ "$APP_VERSION" = 3.1.57 ]')]
     assert len(conditions) == 2
     assert all('[ "$APP_VERSION" = 3.1.79 ]' in line for line in conditions)
-    assert all('[ "$APP_VERSION" = 3.1.83 ]' in line for line in conditions)
+    assert all('[ "$APP_VERSION" = 3.1.84 ]' in line for line in conditions)
 
 
-@pytest.mark.parametrize('version,expected', [('3.1.65', 7), ('3.1.66', 7), ('3.1.67', 7), ('3.1.68', 7), ('3.1.69', 7), ('3.1.70', 7), ('3.1.71', 7), ('3.1.72', 7), ('3.1.73', 7), ('3.1.74', 7), ('3.1.75', 7), ('3.1.76', 7), ('3.1.77', 7), ('3.1.78', 7), ('3.1.79', 7), ('3.1.80', 7), ('3.1.81', 7), ('3.1.82', 7), ('3.1.83', 7), ('3.1.9999', 0)])
+@pytest.mark.parametrize('version,expected', [('3.1.65', 7), ('3.1.66', 7), ('3.1.67', 7), ('3.1.68', 7), ('3.1.69', 7), ('3.1.70', 7), ('3.1.71', 7), ('3.1.72', 7), ('3.1.73', 7), ('3.1.74', 7), ('3.1.75', 7), ('3.1.76', 7), ('3.1.77', 7), ('3.1.78', 7), ('3.1.79', 7), ('3.1.80', 7), ('3.1.81', 7), ('3.1.82', 7), ('3.1.83', 7), ('3.1.84', 7), ('3.1.9999', 0)])
 def test_build75_final_image_trust_failure_cannot_be_skipped(version, expected):
     source = (ROOT / 'infra/scripts/verify-production-runtime-images.sh').read_text()
     marker = '# Build55 proves the actual final-image trust stores and image encoders offline.'

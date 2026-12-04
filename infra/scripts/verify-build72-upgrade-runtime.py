@@ -28,7 +28,7 @@ RELEASE_VERSION = "3.1.79"
 RELEASE_BUILD = 86
 RELEASE_SCHEMA = "0105"
 CANDIDATE_SERVICES = ("postgres", "backend", "frontend", "caddy")
-RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 90: "3.1.83"}
+RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 90: "3.1.84"}
 BUILD86_REVISION = "88f6c94c10065206c7433bf42b90b84fe254ca1e"
 
 
@@ -317,9 +317,10 @@ COMMIT;
     assessment["verify_postgres_database_state"](observed)
 
 
-def tablet(postgres: str, installation_id: str) -> dict:
+def tablet(postgres: str, installation_id: str, *, build86_start_work: bool = False) -> dict:
+    flags = ("-v", "build86_start_work=1") if build86_start_work else ()
     return query(postgres, (SCRIPTS / "verify-build77-tablet-close.sql").read_text(),
-                 "-v", f"selected={installation_id}")
+                 "-v", f"selected={installation_id}", *flags)
 
 
 def database_identity(postgres: str) -> dict:
@@ -425,10 +426,10 @@ def observe(args, record: dict) -> dict:
     }
     if args.phase == "stopped":
         require(storage == sealed_storage(args), "PostgreSQL or Caddy storage changed during writer shutdown")
-    tablet_before = tablet(postgres, record["tablet_installation_id"])
+    tablet_before = tablet(postgres, record["tablet_installation_id"], build86_start_work=is_successor)
     business = query(postgres, (SCRIPTS / "verify-production-business-quiescence.sql").read_text())
     fleet = query(postgres, (SCRIPTS / "verify-build45-pending-state.sql").read_text())
-    tablet_after = tablet(postgres, record["tablet_installation_id"])
+    tablet_after = tablet(postgres, record["tablet_installation_id"], build86_start_work=is_successor)
     READY["verify_tablet_capture_pair"](tablet_before, tablet_after)
     sampled_at = datetime.now(UTC)
     current = {
