@@ -4227,6 +4227,7 @@ REVIEWED_CODE30_4_BUILD91_SHA256 = {
     'backend/app/main.py': '29155ef1174159953799bfc590d1ff82361d1cce62918b9284e721c84fe7fabe',
     'backend/app/services/realtime.py': '90e876265ecca693ba052db6596a06529ea0add35f1b447d01773b3ec556bf34',
     'backend/pyproject.toml': 'a8a527f526958e58ae96795e9da8657990f3edc601150ac3a010b87e9f220459',
+    'backend/requirements-ci.lock': '58d6ffa9d7edd37d38ecd3484709c3c26f2a79a6ecb1eef233408b2d4fab4ce8',
     'backend/tests/integration/test_gaming_tariff_pos_e2e.py': 'c789bf31b974dbe60f7338f154350fb436cf3c68a699efd1fe192ecd67a976df',
     'backend/tests/integration/test_held_queue_paging.py': '13938d24ddfd61028c22192cc0417209e301d71423a26b548c18068b8d864235',
     'backend/tests/unit/test_realtime_resource_map.py': '05e8589e160c9f25862b86f50140c1272520dfc361627c7cc37536fcfe710865',
