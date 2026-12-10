@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,7 +63,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -426,9 +432,14 @@ internal fun staffHomeTillPresentation(
         recordedName != null -> recordedName
         else -> "name unavailable"
     }
-    val label = when (display?.status) {
+    // Connectivity and the operator read update independently. A cached receipt cannot
+    // identify who is currently at the till once this tablet loses its connection.
+    val observed = if (!online && display?.status == TillOperatorStatus.VERIFIED) {
+        display.copy(status = TillOperatorStatus.STALE)
+    } else display
+    val label = when (observed?.status) {
         TillOperatorStatus.NO_SHIFT -> "No open shop shift"
-        TillOperatorStatus.VERIFIED -> display.shiftOpenerLabel?.takeIf { online } ?: "Running till: $operator"
+        TillOperatorStatus.VERIFIED -> observed.shiftOpenerLabel ?: "Running till: $operator"
         TillOperatorStatus.STALE -> "Last verified till: $operator"
         TillOperatorStatus.CHECKING -> if (read == null) "Checking running till…" else "Last verified till: $operator"
         else -> "Running till status unavailable"
@@ -441,10 +452,11 @@ internal fun staffHomeTillPresentation(
             "Refresh the running till status before handing over."
         else -> null
     }
-    return StaffHomeTillPresentation(label, display?.detail ?: "The running operator has not been verified.",
+    return StaffHomeTillPresentation(label, observed?.detail ?: "The running operator has not been verified.",
         canStartHandover = guidance == null, handoverGuidance = guidance)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StaffHomeScreen(
     employeeName: String,
@@ -459,44 +471,79 @@ internal fun StaffHomeScreen(
     completionMessage: String? = null,
     onDismissCompletion: (() -> Unit)? = null,
     dailyWork: (@Composable () -> Unit)? = null,
+    savedWorkLabel: String? = null,
 ) {
     val shell = LocalExecutiveHomeShellLayout.current
     val topInset = if (shell.enabled) shell.utilityHeight + shell.noticeHeight else 0.dp
-    val shortcuts = StaffHomeShortcutOrder.filter { it.destination in destinations }
+    val quickGaming = Destination.Gaming in destinations
+    val shortcuts = StaffHomeShortcutOrder.filter {
+        it.destination in destinations && it.destination != Destination.Gaming &&
+            (it.destination != Destination.Staff || onAttendance == null) &&
+            (it.destination != Destination.Shift || dailyWork == null)
+    }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("staff-home-workspace")) {
-        val wide = maxWidth >= 900.dp
+        val wide = maxWidth >= 800.dp && LocalDensity.current.fontScale <= 1.35f
+        val sidePadding = if (wide) 24.dp else 16.dp
+        val columnWidth = (maxWidth - sidePadding * 2).coerceAtLeast(0.dp)
+        val gap = 16.dp
+        val split = wide && dailyWork != null
+        val tillWidth = if (split) (columnWidth - gap) * 0.52f else columnWidth
         Column(
             Modifier.fillMaxSize().padding(top = topInset).verticalScroll(rememberScrollState())
-                .padding(horizontal = if (wide) 24.dp else 16.dp, vertical = 16.dp),
+                .padding(horizontal = sidePadding, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            HomeHero(
-                greeting = executiveGreeting(employeeName, java.time.LocalTime.now().hour),
-                locationLabel = locationLabel,
-                compact = !wide,
-            )
+            Column(Modifier.fillMaxWidth().homeGlass(WorkspaceGlassRole.PANEL, WorkspacePanelShape)
+                .testTag("home-hero").padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(executiveGreeting(employeeName, java.time.LocalTime.now().hour),
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() })
+                Text(locationLabel.ifBlank { "Workspace location unavailable" }, style = MaterialTheme.typography.bodyMedium)
+            }
             completionMessage?.let { message ->
                 Column(Modifier.fillMaxWidth().homeGlass(WorkspaceGlassRole.PANEL, WorkspacePanelShape)
                     .testTag("staff-home-handover-complete").padding(12.dp)) {
-                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                    Text(message, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     onDismissCompletion?.let { dismiss -> TextButton(dismiss) { Text("Dismiss") } }
                 }
             }
-            StaffHomeTillCard(
-                presentation = staffHomeTillPresentation(tillOperator, online, onHandover != null),
-                onAttendance = onAttendance,
-                onHandover = onHandover,
-                onRefreshTill = onRefreshTill,
-            )
-            dailyWork?.invoke()
-            if (shortcuts.isNotEmpty()) HomeShortcuts(shortcuts, wide, navigateTo)
+            // Keep the attendance and opening forms at one composition position through resizes.
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                maxItemsInEachRow = if (split) 2 else 1,
+            ) {
+                Column(Modifier.width(tillWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StaffHomeTillCard(
+                        presentation = staffHomeTillPresentation(tillOperator, online, onHandover != null),
+                        savedWorkLabel = savedWorkLabel,
+                        onOpenGaming = if (quickGaming) ({ navigateTo(Destination.Gaming) }) else null,
+                        onAttendance = onAttendance,
+                        onHandover = onHandover,
+                        onRefreshTill = onRefreshTill,
+                    )
+                    if (split && shortcuts.isNotEmpty()) HomeShortcuts(shortcuts, false, navigateTo)
+                }
+                if (dailyWork != null) {
+                    Column(
+                        Modifier.width(if (split) columnWidth - gap - tillWidth - 1.dp else columnWidth),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { dailyWork() }
+                }
+            }
+            if (!split && shortcuts.isNotEmpty()) HomeShortcuts(shortcuts, wide, navigateTo)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StaffHomeTillCard(
     presentation: StaffHomeTillPresentation,
+    savedWorkLabel: String?,
+    onOpenGaming: (() -> Unit)?,
     onAttendance: (() -> Unit)?,
     onHandover: (() -> Unit)?,
     onRefreshTill: (() -> Unit)?,
@@ -508,27 +555,36 @@ private fun StaffHomeTillCard(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(presentation.operatorLabel, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("staff-home-till-name"))
-                Text(presentation.detail, style = MaterialTheme.typography.bodySmall)
+                Text(presentation.operatorLabel, style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.testTag("staff-home-till-name").semantics { heading() })
+                Text(presentation.detail, style = MaterialTheme.typography.bodyMedium)
             }
             if (onRefreshTill != null) TextButton(onClick = onRefreshTill,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("staff-home-till-refresh")) {
                 Icon(Icons.Default.Refresh, contentDescription = "Refresh running till")
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onAttendance != null) Button(onClick = onAttendance,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("staff-home-clock")) {
-                Text("Attendance history")
+        if (savedWorkLabel != null) {
+            Text("Tablet sync · $savedWorkLabel", style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("staff-home-saved-work"))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onOpenGaming != null) Button(onClick = onOpenGaming,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("home-shortcut-Gaming")) {
+                Text("Open Gaming")
             }
-            if (onHandover != null) Button(onClick = onHandover, enabled = presentation.canStartHandover,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("staff-home-handover")) {
+            if (onHandover != null) OutlinedButton(onClick = onHandover,
+                enabled = presentation.canStartHandover,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("staff-home-handover")) {
                 Text("Hand over till")
             }
         }
         if (onHandover != null) presentation.handoverGuidance?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("staff-home-handover-guidance"))
+        }
+        if (onAttendance != null) TextButton(onClick = onAttendance,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("staff-home-clock")) {
+            Text("Attendance history")
         }
     }
 }

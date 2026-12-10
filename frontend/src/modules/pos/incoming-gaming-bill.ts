@@ -7,6 +7,7 @@ export type IncomingGamingBillDecision =
   | { kind: 'wrong_shift' }
   | { kind: 'occupied' }
   | { kind: 'missing' }
+  | { kind: 'lookup' }
   | { kind: 'open'; order: OrderListItemDTO };
 
 export function incomingGamingBillDecision(input: {
@@ -15,6 +16,7 @@ export function incomingGamingBillDecision(input: {
   draftKey: string | null;
   loadedScope: string | null;
   queueLoading: boolean;
+  queueComplete: boolean;
   terminalId: string | null;
   shiftId: string | null;
   hasOccupiedWork: boolean;
@@ -27,7 +29,8 @@ export function incomingGamingBillDecision(input: {
   if (input.shiftId !== input.intent.shiftId) return { kind: 'wrong_shift' };
   if (input.hasOccupiedWork) return { kind: 'occupied' };
   const order = input.orders.find((candidate) => candidate.id === input.intent.orderId);
-  return order ? { kind: 'open', order } : { kind: 'missing' };
+  if (order) return { kind: 'open', order };
+  return input.queueComplete ? { kind: 'missing' } : { kind: 'lookup' };
 }
 
 export function matchesHeldOrderSearch(order: OrderListItemDTO, rawQuery: string): boolean {

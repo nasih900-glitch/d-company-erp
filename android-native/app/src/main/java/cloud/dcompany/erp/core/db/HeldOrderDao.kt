@@ -36,6 +36,34 @@ interface HeldOrderDao {
         deleteNotIn(rows.map { it.id }.ifEmpty { listOf("") })
     }
 
+    @Query("DELETE FROM held_order_cache WHERE id IN (:ids)")
+    suspend fun deleteIds(ids: List<String>)
+
+    /**
+     * Compare against the cache as it stood before the server read. A confirmed
+     * handoff, void or edit on this tablet can commit while pages are loading.
+     * An older response must neither undo that change nor resurrect its bill.
+     */
+    @Transaction
+    suspend fun reconcileSnapshot(
+        before: Map<String, HeldOrderCacheEntity>,
+        incoming: List<HeldOrderCacheEntity>,
+        complete: Boolean,
+    ) {
+        val current = allForAlarms().associateBy { it.id }
+        val receivedIds = incoming.mapTo(mutableSetOf()) { it.id }
+        val changes = incoming.filter { row ->
+            val cached = current[row.id]
+            cached == before[row.id] && row != cached &&
+                (cached == null || row.checkoutVersion >= cached.checkoutVersion)
+        }
+        if (changes.isNotEmpty()) upsertAll(changes)
+        if (complete) {
+            before.keys.filter { it !in receivedIds && before[it] == current[it] }
+                .chunked(500).forEach { deleteIds(it) }
+        }
+    }
+
     /** A unique targetOrderId makes a rapid double-tap one logical payment. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPayment(payment: LocalHeldOrderPaymentEntity): Long

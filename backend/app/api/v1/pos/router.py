@@ -27,6 +27,7 @@ from fastapi import (
     status,
 )
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -34,7 +35,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import exists, func, or_, select, text
+from sqlalchemy import exists, func, or_, select, text, tuple_
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import aliased
 
@@ -6435,6 +6436,32 @@ class OrderListItem(BaseModel):
     payment_methods: list[PosPaymentMethod] = Field(default_factory=list)
 
 
+class HeldOrderPageCursor(BaseModel):
+    held_at: AwareDatetime
+    created_at: AwareDatetime
+    order_id: UUID
+    company_id: UUID
+    branch_id: UUID
+    terminal_id: UUID
+    table_id: UUID | None
+
+    def encode(self) -> str:
+        return base64.urlsafe_b64encode(self.model_dump_json().encode()).decode("ascii").rstrip("=")
+
+    @classmethod
+    def decode(cls, token: str, tenant: TenantContext, table_id: UUID | None) -> HeldOrderPageCursor:
+        try:
+            data = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
+            cursor = cls.model_validate_json(data)
+        except (ValueError, binascii.Error) as error:
+            raise BusinessRuleError("Invalid held-bill cursor. Refresh Bills to start again.") from error
+        if (cursor.company_id, cursor.branch_id, cursor.terminal_id, cursor.table_id) != (
+            tenant.company_id, tenant.branch_id, tenant.terminal_id, table_id
+        ):
+            raise BusinessRuleError("This held-bill cursor belongs to a different queue. Refresh Bills.")
+        return cursor
+
+
 @router.get("/orders", response_model=list[OrderListItem])
 async def list_orders(
     session: SessionDep,
@@ -6443,7 +6470,9 @@ async def list_orders(
     to_date: date | None = None,
     status_filter: list[str] | None = Query(default=None, alias="status"),
     table_id: UUID | None = None,
-    limit: int = 200,
+    limit: Annotated[int, Query(ge=1)] = 200,
+    held_cursor: Annotated[str | None, Query(max_length=1024)] = None,
+    response: Response = None,
 ) -> list[OrderListItem]:
     """List orders, newest first.
 
@@ -6486,16 +6515,34 @@ async def list_orders(
         stmt = stmt.where(Order.created_at >= f_dt, Order.created_at < t_dt)
     if table_id is not None:
         stmt = stmt.where(Order.table_id == table_id)
-    if status_filter and set(status_filter) == {"held"}:
-        stmt = stmt.order_by(
-            func.coalesce(Order.held_at, Order.created_at),
-            Order.created_at,
-        )
+    held_queue = bool(status_filter) and set(status_filter) == {"held"}
+    page_size = min(limit, 500)
+    if held_queue:
+        held_time = func.coalesce(Order.held_at, Order.created_at)
+        if held_cursor is not None:
+            cursor = HeldOrderPageCursor.decode(held_cursor, tenant, table_id)
+            stmt = stmt.where(
+                tuple_(held_time, Order.created_at, Order.id)
+                > tuple_(cursor.held_at, cursor.created_at, cursor.order_id)
+            )
+        stmt = stmt.order_by(held_time, Order.created_at, Order.id).limit(page_size + 1)
     else:
-        stmt = stmt.order_by(Order.created_at.desc())
-    stmt = stmt.limit(min(limit, 500))
+        if held_cursor is not None:
+            raise BusinessRuleError("A held-bill cursor requires the held status filter.")
+        stmt = stmt.order_by(Order.created_at.desc()).limit(page_size)
 
     rows = (await session.execute(stmt)).scalars().all()
+    if held_queue:
+        if response is not None:
+            response.headers["X-Held-Orders-Page"] = "1"
+            if len(rows) > page_size:
+                last = rows[page_size - 1]
+                response.headers["X-Next-Held-Order-Cursor"] = HeldOrderPageCursor(
+                    held_at=last.held_at or last.created_at, created_at=last.created_at,
+                    order_id=last.id, company_id=tenant.company_id, branch_id=tenant.branch_id,
+                    terminal_id=tenant.terminal_id, table_id=table_id,
+                ).encode()
+        rows = rows[:page_size]
     if not rows:
         return []
 

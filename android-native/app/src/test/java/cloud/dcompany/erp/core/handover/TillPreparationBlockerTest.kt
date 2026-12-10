@@ -11,8 +11,8 @@ class TillPreparationBlockerTest {
     @Test fun verifiedSavedWorkNeverCallsAllWritesSales() {
         val text = blocked(TillPreparationStage.LOCAL_BEFORE_SERVER,
             LocalHandoverWork(true, setOf(LocalHandoverWorkKind.ROOM, LocalHandoverWorkKind.STAFF_TIME), roomPendingCount = 3)).guidance
-        assertTrue(text.contains("3 saved tablet write(s)")); assertTrue(text.contains("attendance"))
-        assertTrue(text.contains("not a sales count")); assertTrue(text.contains("Keep the current cashier"))
+        assertTrue(text.contains("3 saved changes on this tablet")); assertTrue(text.contains("attendance"))
+        assertFalse(text.contains("3 sales")); assertTrue(text.contains("Keep the current cashier"))
     }
     @Test fun partialReadCannotClaimZeroOrExactSales() {
         val text = blocked(TillPreparationStage.LOCAL_AFTER_SERVER,

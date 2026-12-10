@@ -8,15 +8,19 @@ import org.junit.Test
 class AndroidReleaseIdentityTest {
     @Test
     fun `release artifact keeps production and isolated audit identities distinct`() {
-        assertEquals(90, BuildConfig.VERSION_CODE)
+        assertEquals(91, BuildConfig.VERSION_CODE)
         if (BuildConfig.BUILD_TYPE == "physicalAudit") {
             assertEquals("cloud.dcompany.erp.physicalaudit", BuildConfig.APPLICATION_ID)
-            assertEquals("3.1.84-physical-audit", BuildConfig.VERSION_NAME)
+            assertEquals("3.1.85-physical-audit", BuildConfig.VERSION_NAME)
             assertEquals("managed", BuildConfig.DISTRIBUTION_CHANNEL)
+            assertFalse(BuildConfig.DIRECT_UPDATES_ENABLED)
+        } else if (BuildConfig.APPLICATION_ID == "cloud.dcompany.erp.tablettest") {
+            assertEquals("debug", BuildConfig.BUILD_TYPE)
+            assertEquals("3.1.85", BuildConfig.VERSION_NAME)
             assertFalse(BuildConfig.DIRECT_UPDATES_ENABLED)
         } else {
             assertEquals("cloud.dcompany.erp", BuildConfig.APPLICATION_ID)
-            assertEquals("3.1.84", BuildConfig.VERSION_NAME)
+            assertEquals("3.1.85", BuildConfig.VERSION_NAME)
         }
     }
 }

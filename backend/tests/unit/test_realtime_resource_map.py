@@ -139,6 +139,7 @@ def test_customer_spend_reconciliation_invalidates_customer_and_finance_reads() 
 def test_gaming_pos_handoffs_refresh_both_session_and_held_order_queues() -> None:
     for path in (
         "/api/v1/gaming/sessions/session-123/send-to-pos",
+        "/api/v1/gaming/sessions/session-123/handoff-to-pos",
         "/api/v1/gaming/sessions/session-123/reconcile-to-pos",
     ):
         assert resources_for_path(path) == ("gaming", "orders", "audit")

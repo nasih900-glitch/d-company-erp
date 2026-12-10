@@ -1383,6 +1383,20 @@ class AndroidReleaseStagingTest(unittest.TestCase):
         self.assertEqual(result["services"]["redis"], retained_redis)
         self.assertEqual(result["deployment_receipt_sha256"], "3" * 64)
 
+    def test_build91_requires_matching_package_and_deployment_receipt(self):
+        with patch.object(staging, "run_path") as verifier, patch.object(staging, "inspect_release_pair") as inspect:
+            for version, code in (("3.1.85", 89), ("3.1.86", 91), ("3.1.85", 91.0)):
+                with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair|release gates"):
+                    staging._inspect_running_release({"version_name": version, "version_code": code})
+            verifier.assert_not_called()
+            verifier.return_value["staging_identity"].side_effect = ValueError("unverified receipt")
+            with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Exact Build 91 deployment"):
+                staging._inspect_running_release({"version_name": "3.1.85", "version_code": 91, "source_git_sha": "1" * 40})
+            verifier.return_value["staging_identity"].assert_called_once_with(
+                Path(staging.DEFAULT_REMOTE_ROOT), "1" * 40, build=91,
+            )
+            inspect.assert_not_called()
+
     def test_superseded_build74_is_refused_before_any_runtime_inspection(self):
         with (
             patch.object(staging, "run_path") as verifier,

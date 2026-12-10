@@ -17,7 +17,7 @@ const intent = {
 };
 const ready = {
   intent, draftHydrated: true, draftKey: 'scope-1', loadedScope: 'scope-1',
-  queueLoading: false, terminalId: 'terminal-1', shiftId: 'shift-1',
+  queueLoading: false, queueComplete: true, terminalId: 'terminal-1', shiftId: 'shift-1',
   hasOccupiedWork: false, orders: [order],
 };
 
@@ -25,6 +25,12 @@ describe('incoming Gaming bill lifecycle', () => {
   it('retains the intent while the first queue response is deferred or the scope changes', () => {
     expect(incomingGamingBillDecision({ ...ready, queueLoading: true }).kind).toBe('wait');
     expect(incomingGamingBillDecision({ ...ready, loadedScope: 'previous-scope' }).kind).toBe('wait');
+  });
+
+  it('looks up the exact bill when server pagination is incomplete', () => {
+    expect(incomingGamingBillDecision({ ...ready, orders: [], queueComplete: false }).kind).toBe('lookup');
+    expect(incomingGamingBillDecision({ ...ready, orders: [], queueComplete: true }).kind).toBe('missing');
+    expect(incomingGamingBillDecision({ ...ready, queueComplete: false })).toEqual({ kind: 'open', order });
   });
 
   it('preserves an occupied cart or payment recovery instead of replacing it', () => {

@@ -108,6 +108,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=[
+            "X-Held-Orders-Page",
+            "X-Next-Held-Order-Cursor",
             "X-Customer-Directory-Revision",
             "X-Customer-Directory-Company-Id",
         ],

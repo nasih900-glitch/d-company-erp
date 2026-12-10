@@ -156,6 +156,7 @@ import cloud.dcompany.erp.core.alarm.operationalRouteDecision
 import cloud.dcompany.erp.core.alarm.operationalTargetExistsInCurrentScope
 import cloud.dcompany.erp.core.remote.RemoteUiCommandHost
 import cloud.dcompany.erp.core.remote.remoteSemanticUiAdmission
+import cloud.dcompany.erp.core.sync.outboxWorkVisibleLabel
 import cloud.dcompany.erp.core.sync.summarizeOutboxWork
 import cloud.dcompany.erp.core.sync.savedWorkUpdateGuidance
 import cloud.dcompany.erp.ui.screens.finance.TenderJournal
@@ -1127,7 +1128,8 @@ private fun AppRoot(
                                     onMore = {
                                         if (session.mayPresentTillTakeover(expected, s.me)) session.moreTillCandidates()
                                     },
-                                    onConfirm = session::confirmTillTakeover)
+                                    onConfirm = session::confirmTillTakeover,
+                                    savedWorkLabel = outboxWorkVisibleLabel(outboxWorkStatus, syncing, showDetail = true))
                             }
                             rootOverlays()
                         }
@@ -1146,11 +1148,14 @@ private fun AppRoot(
                                     locationLabel = locationLabel,
                                     destinations = destinations,
                                     navigateTo = navigateTo,
-                                    dailyWork = {
-                                        cloud.dcompany.erp.ui.screens.staff.time.InlineSharedAttendance()
-                                        if (Destination.Shift in destinations) cloud.dcompany.erp.ui.screens.shift.InlineShiftOpeningWorkspace(
-                                            permissions.shiftAccess(), { navigateTo(Destination.Shift) })
-                                    },
+                                    savedWorkLabel = outboxWorkVisibleLabel(outboxWorkStatus, syncing, showDetail = true),
+                                    dailyWork = if (Destination.Shift in destinations || permissions.has(ErpPermission.StaffAttendanceWrite)) {
+                                        {
+                                            cloud.dcompany.erp.ui.screens.staff.time.InlineSharedAttendance()
+                                            if (Destination.Shift in destinations) cloud.dcompany.erp.ui.screens.shift.InlineShiftOpeningWorkspace(
+                                                permissions.shiftAccess(), { navigateTo(Destination.Shift) }, fromStaffHome = true)
+                                        }
+                                    } else null,
                                     tillOperator = tillOperator,
                                     online = effectiveOnline,
                                     onAttendance = if (Destination.Staff in destinations &&
@@ -1172,6 +1177,7 @@ private fun AppRoot(
                                 // destination so hidden tabs cannot generate
                                 // background 403s for low-privilege accounts.
                                 val pos: PosViewModel = viewModel()
+                                LaunchedEffect(pos) { pos.refreshRegisterOnEntry() }
                                 val posState by pos.state.collectAsStateWithLifecycle()
                                 val recentPosReceipts by pos.recentReceipts.collectAsStateWithLifecycle()
                                 val canonicalPosReceipts by pos.canonicalReceipts.collectAsStateWithLifecycle()

@@ -110,7 +110,7 @@ def test_build90_selects_the_guarded_existing_upgrade(tmp_path, existing_env, co
     assert result.returncode == expected, result.stderr
 
 
-@pytest.mark.parametrize(("version", "expected_build"), [("3.1.79", "72"), ("3.1.83", ""), ("3.1.84", "90")])
+@pytest.mark.parametrize(("version", "expected_build"), [("3.1.79", "72"), ("3.1.83", ""), ("3.1.84", "90"), ("3.1.85", "91")])
 def test_installer_selects_correct_retained_redis_route(tmp_path, version, expected_build):
     source = INSTALLER.read_text()
     start = source.index("elif grep", source.index("TYPED_LEDGER_TRANSITION=true\n"))
@@ -120,7 +120,7 @@ def test_installer_selects_correct_retained_redis_route(tmp_path, version, expec
     result = subprocess.run(
         ["bash", "-eu", "-c", "LEDGER_BUILD=; if " + route + '  fi; fi; printf %s "${LEDGER_BUILD#Build}"'],
         env={**os.environ, "CANDIDATE_BUILD_ROOT": str(tmp_path), "BUILD72_UPGRADE_EVIDENCE": "older",
-             "BUILD90_UPGRADE_EVIDENCE": "candidate"},
+             "BUILD90_UPGRADE_EVIDENCE": "candidate", "BUILD91_UPGRADE_EVIDENCE": "new"},
         capture_output=True, text=True, check=True,
     )
     assert result.stdout == expected_build
@@ -339,3 +339,17 @@ def test_runtime_verifier_modes_survive_private_source_extraction(tmp_path):
         assert path.read_text() == "frozen verifier bytes\n"
     assert snapshot.stat().st_mode & 0o777 == 0o700
     assert unrelated.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(("repo", "flag", "existing", "maintenance", "ok"), [
+    ("3.1.85", "BUILD91_UPGRADE_EVIDENCE", True, True, True),
+    ("3.1.85", "BUILD91_UPGRADE_EVIDENCE", False, True, False),
+    ("3.1.85", "BUILD91_UPGRADE_EVIDENCE", True, False, False),
+    ("3.1.85", "BUILD90_UPGRADE_EVIDENCE", True, True, False),
+    ("3.1.84", "BUILD91_UPGRADE_EVIDENCE", True, True, False),
+])
+def test_build91_requires_matching_source_and_private_upgrade_route(tmp_path, repo, flag, existing, maintenance, ok):
+    result, _ = _run(tmp_path, "3.1.85", repo, existing_env=existing, environment={
+        "MAINTENANCE_CONFIRMED": "true" if maintenance else "false", flag: "/private/upgrade.json",
+    })
+    assert (result.returncode == 0) is ok, result.stderr

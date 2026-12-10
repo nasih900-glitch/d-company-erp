@@ -84,9 +84,9 @@ internal data class TillPreparationBlocker(
             !originalCurrent -> "The signed-in workspace changed. Return to the current cashier’s Shift page and refresh before trying again."
             storageFault -> "Saved handover evidence could not be verified. Ask an Owner to review recovery; do not erase saved work."
             stage == TillPreparationStage.OPERATION_DRAIN && unresolvedCount > 0 ->
-                "$unresolvedCount earlier action(s) still need confirmation. Open Status and review unresolved or rejected work before retrying."
+                "Open Status to review ${if (unresolvedCount == 1) "1 earlier action" else "$unresolvedCount earlier actions"} awaiting confirmation. Then retry."
             stage == TillPreparationStage.OPERATION_DRAIN ->
-                "The tablet is finishing $activeCount active action(s). Wait for Status to finish syncing, then retry."
+                "The tablet is finishing ${if (activeCount == 1) "1 active action" else "$activeCount active actions"}. Wait for Status to finish syncing, then retry."
             stage == TillPreparationStage.WORKER_JOIN ->
                 "Background work has not been verified as finished. Check Status, allow sync to finish, then retry."
             stage == TillPreparationStage.LOCAL_CHECKOUT ->
@@ -102,23 +102,27 @@ internal data class TillPreparationBlocker(
                 "The saved handover could not be confirmed. Check the retained handover recovery before trying another action."
             else -> "Server access or the original cashier’s authority could not be verified. Check the connection, refresh Shift and retry."
         }
-        return "$action Keep the current cashier until a verified handover completes."
+        return "$action Keep the current cashier signed in until handover is confirmed."
     }
 
     private fun localGuidance(): String {
         val work = local
         if (work == null || !work.verified) return "Some saved work could not be checked. Check Status and retry online; the number of pending sales is unknown."
-        val categories = work.blockers.sorted().map { kind -> when (kind) {
-            LocalHandoverWorkKind.ROOM -> "${work.roomPendingCount} saved tablet write(s): review pending or rejected work in Status"
-            LocalHandoverWorkKind.STAFF_TIME -> "attendance: review saved clock actions"
-            LocalHandoverWorkKind.START_WORK -> "start work: review the saved shift and clock-in request"
-            LocalHandoverWorkKind.SHARED_ATTENDANCE -> "shared attendance: review saved staff clock actions"
-            LocalHandoverWorkKind.FINANCE -> "finance: ask an Owner to review the saved operation"
-            LocalHandoverWorkKind.TENDER -> "payment correction: ask an Owner to review retained payment evidence"
-            LocalHandoverWorkKind.REMOTE -> "support: review the retained support operation"
+        val actions = work.blockers.sorted().map { kind -> when (kind) {
+            LocalHandoverWorkKind.ROOM -> when (work.roomPendingCount) {
+                0 -> "Open Status and review the saved work on this tablet."
+                1 -> "Open Status and review 1 saved change on this tablet."
+                else -> "Open Status and review ${work.roomPendingCount} saved changes on this tablet."
+            }
+            LocalHandoverWorkKind.STAFF_TIME -> "Open attendance to review your saved clock actions."
+            LocalHandoverWorkKind.START_WORK -> "Review the saved shift and clock-in request in Start work."
+            LocalHandoverWorkKind.SHARED_ATTENDANCE -> "Open shared attendance to review saved staff clock actions."
+            LocalHandoverWorkKind.FINANCE -> "Ask an Owner to review the saved finance action."
+            LocalHandoverWorkKind.TENDER -> "Ask an Owner to review the saved payment correction."
+            LocalHandoverWorkKind.REMOTE -> "Review the saved support action."
         } }
-        return if (categories.isEmpty()) "Saved work has not been verified as clear. Check Status and retry."
-            else "Saved work needs attention — ${categories.joinToString("; ")}. Resolve the existing action, then retry. These are saved-work counts, not a sales count."
+        return if (actions.isEmpty()) "Saved work has not been verified as clear. Check Status and retry."
+            else actions.joinToString(" ", postfix = " Resolve any pending or rejected work, then retry.")
     }
 }
 

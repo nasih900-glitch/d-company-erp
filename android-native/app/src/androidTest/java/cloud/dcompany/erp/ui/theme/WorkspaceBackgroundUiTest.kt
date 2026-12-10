@@ -442,9 +442,9 @@ class WorkspaceBackgroundUiTest {
     fun fixtureProviderAdmitsOnlyExactSignedTargetAndTokensAreSingleUse() {
         assertRequestedDisplay()
         assertTrue(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 10, null, false))
-        assertTrue(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 20, arrayOf("cloud.dcompany.erp"), true))
-        assertFalse(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 20, arrayOf("cloud.dcompany.erp"), false))
-        assertFalse(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 20, arrayOf("cloud.dcompany.erp", "other"), true))
+        assertTrue(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 20, arrayOf(cloud.dcompany.erp.BuildConfig.APPLICATION_ID), true))
+        assertFalse(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 20, arrayOf(cloud.dcompany.erp.BuildConfig.APPLICATION_ID), false))
+        assertFalse(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 20, arrayOf(cloud.dcompany.erp.BuildConfig.APPLICATION_ID, "other"), true))
         assertFalse(WorkspaceBackgroundFixtureProvider.callerAllowed(10, 20, arrayOf("other"), true))
 
         val uri = WorkspaceBackgroundFixtures.create(

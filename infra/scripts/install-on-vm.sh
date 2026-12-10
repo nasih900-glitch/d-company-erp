@@ -47,6 +47,7 @@ BUILD55_ACCEPTANCE_CREDENTIAL_FILE=""
 BUILD66_ACCEPTANCE_CREDENTIAL_FILE=""
 BUILD72_UPGRADE_EVIDENCE=""
 BUILD90_UPGRADE_EVIDENCE=""
+BUILD91_UPGRADE_EVIDENCE=""
 LEGACY_CODE14_REVISION=""
 LEGACY_CODE16_REVISION=""
 KNOWN_CODE14_REVISION="e5e90df5781e93681b8e9dcdd1ae9a6a5fb6a0b9"
@@ -84,6 +85,13 @@ while [ "$#" -gt 0 ]; do
         echo "Build90 requires exactly one absolute reviewed upgrade evidence path." >&2; exit 1
       fi
       BUILD90_UPGRADE_EVIDENCE=$2
+      shift 2
+      ;;
+    --build91-upgrade-evidence)
+      if [ "$#" -lt 2 ] || [[ "$2" != /* ]] || [ -n "$BUILD91_UPGRADE_EVIDENCE" ]; then
+        echo "Build91 requires exactly one absolute reviewed upgrade evidence path." >&2; exit 1
+      fi
+      BUILD91_UPGRADE_EVIDENCE=$2
       shift 2
       ;;
     --legacy-code16-revision)
@@ -170,6 +178,10 @@ refuse_unreviewed_successor() {
     echo "Build90 production admission is closed: the existing Redis recreation hold requires a reviewed Build86-to-Build90 transition." >&2
     return 1
   fi
+  if [ "$script_version" = 3.1.85 ] && [ -z "${BUILD91_UPGRADE_EVIDENCE:-}" ]; then
+    echo "Build91 production admission is closed: the existing Redis recreation hold requires a reviewed Build90-to-Build91 transition." >&2
+    return 1
+  fi
   if [ "$script_version" = 3.1.79 ] && [ -z "${BUILD72_UPGRADE_EVIDENCE:-}" ]; then
     echo "Build72 production admission is closed: reviewed deployed-image/source provenance, current fleet evidence and Redis ACTIVE_REDIS_REPAIR.json / CONFIG_RECREATION_HOLD.json recreation admission are unavailable. Neither upgrades nor fresh-install fallback are admitted." >&2
     return 1
@@ -197,8 +209,16 @@ refuse_unreviewed_successor() {
   if [ "$repo_version" = 3.1.84 ] || [ -n "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
     if [ "$repo_version" != 3.1.84 ] || [ "$script_version" != 3.1.84 ] || \
        [ "${MAINTENANCE_CONFIRMED:-false}" != true ] || [ ! -f .env ] || [ -L .env ] || \
-       [ -n "${BUILD72_UPGRADE_EVIDENCE:-}${BUILD55_ACCEPTANCE_CREDENTIAL_FILE:-}${BUILD66_ACCEPTANCE_CREDENTIAL_FILE:-}${LEGACY_CODE14_REVISION:-}${LEGACY_CODE16_REVISION:-}" ]; then
+       [ -n "${BUILD91_UPGRADE_EVIDENCE:-}${BUILD72_UPGRADE_EVIDENCE:-}${BUILD55_ACCEPTANCE_CREDENTIAL_FILE:-}${BUILD66_ACCEPTANCE_CREDENTIAL_FILE:-}${LEGACY_CODE14_REVISION:-}${LEGACY_CODE16_REVISION:-}" ]; then
       echo "Build90 production admission is closed: the Redis recreation hold requires its exact existing upgrade, maintenance confirmation and reviewed evidence." >&2
+      return 1
+    fi
+  fi
+  if [ "$repo_version" = 3.1.85 ] || [ -n "${BUILD91_UPGRADE_EVIDENCE:-}" ]; then
+    if [ "$repo_version" != 3.1.85 ] || [ "$script_version" != 3.1.85 ] || \
+       [ "${MAINTENANCE_CONFIRMED:-false}" != true ] || [ ! -f .env ] || [ -L .env ] || \
+       [ -n "${BUILD90_UPGRADE_EVIDENCE:-}${BUILD72_UPGRADE_EVIDENCE:-}${BUILD55_ACCEPTANCE_CREDENTIAL_FILE:-}${BUILD66_ACCEPTANCE_CREDENTIAL_FILE:-}${LEGACY_CODE14_REVISION:-}${LEGACY_CODE16_REVISION:-}" ]; then
+      echo "Build91 production admission is closed: the Redis recreation hold requires its exact existing upgrade, maintenance confirmation and reviewed evidence." >&2
       return 1
     fi
   fi
@@ -441,15 +461,25 @@ if grep -qx 'APP_VERSION=3.1.64' "$CANDIDATE_BUILD_ROOT/.env.production.example"
     fi
   done
   TYPED_LEDGER_TRANSITION=true
-elif grep -Fqx -e 'APP_VERSION=3.1.79' -e 'APP_VERSION=3.1.84' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+elif grep -Fqx -e 'APP_VERSION=3.1.79' -e 'APP_VERSION=3.1.84' -e 'APP_VERSION=3.1.85' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
   LEDGER_BUILD=Build72
   RETAINED_REDIS_EVIDENCE="$BUILD72_UPGRADE_EVIDENCE"
-  if grep -qx 'APP_VERSION=3.1.84' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+  if grep -Fqx -e 'APP_VERSION=3.1.84' -e 'APP_VERSION=3.1.85' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
     BUILD90_SAME_SCHEMA=true
     LEDGER_BUILD=Build90
     RETAINED_REDIS_BUILD=90
     RETAINED_REDIS_EVIDENCE="$BUILD90_UPGRADE_EVIDENCE"
+    PRIOR_RELEASE_REVISION=88f6c94c10065206c7433bf42b90b84fe254ca1e
+    PRIOR_RELEASE_VERSION=3.1.79
     LEDGER_TRANSITION_OPTIONS=(--same-schema-successor)
+    if grep -qx 'APP_VERSION=3.1.85' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+      LEDGER_BUILD=Build91
+      RETAINED_REDIS_BUILD=91
+      RETAINED_REDIS_EVIDENCE="$BUILD91_UPGRADE_EVIDENCE"
+      PRIOR_RELEASE_REVISION=f450007ee42c2a109ff648b8e95ddf4e8b63b6cc
+      PRIOR_RELEASE_VERSION=3.1.84
+      LEDGER_TRANSITION_OPTIONS=(--successor-build 91)
+    fi
     build86_restore_pairs="$CANDIDATE_BUILD_ROOT/backend/tests/integration/fixtures/build86_pg16_restore_catalogue_pairs.json"
     if [ ! -f "$build86_restore_pairs" ] || [ -L "$build86_restore_pairs" ]; then
       echo "Frozen Build86 PostgreSQL restore evidence is incomplete or linked." >&2; exit 1
@@ -1076,12 +1106,12 @@ PYPRIORIMAGES
     chmod 600 "$BUILD55_PRIOR_IMAGE_OVERRIDE"
   elif [ "$TYPED_LEDGER_TRANSITION" = true ]; then
     if [ "$BUILD90_SAME_SCHEMA" = true ]; then
-      if [ "$PRIOR_REVISION" != 88f6c94c10065206c7433bf42b90b84fe254ca1e ] || \
-         [ "$PRIOR_APP_VERSION" != 3.1.79 ] || [ "$PRIOR_DB_HEAD" != 0105 ] || \
+      if [ "$PRIOR_REVISION" != "$PRIOR_RELEASE_REVISION" ] || \
+         [ "$PRIOR_APP_VERSION" != "$PRIOR_RELEASE_VERSION" ] || [ "$PRIOR_DB_HEAD" != 0105 ] || \
          [ -n "$LEGACY_MINIO_CONTAINER" ] || [ "${#EXPECTED_SERVICES[@]}" -ne 5 ] || \
          [ "${#RUNNING_CONTAINER_IDS[@]}" -ne 5 ] || \
          ! git diff --quiet "$PRIOR_REVISION" "$CURRENT_REVISION" -- backend/alembic android-native/app/schemas; then
-        echo "Build90 requires the exact Build86 runtime and unchanged PostgreSQL and Android schemas." >&2; exit 1
+        echo "$LEDGER_BUILD requires the exact $PRIOR_RELEASE_VERSION predecessor runtime and unchanged PostgreSQL and Android schemas." >&2; exit 1
       fi
     elif [ "$RETAINED_REDIS_TRANSITION" = true ]; then
       if [ "$PRIOR_REVISION" != b9b19bd2462e0f417922849a455e12116e8207e2 ] || \

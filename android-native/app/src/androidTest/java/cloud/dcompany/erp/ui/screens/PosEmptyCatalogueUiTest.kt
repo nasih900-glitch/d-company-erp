@@ -69,6 +69,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cloud.dcompany.erp.core.auth.PosAccess
 import cloud.dcompany.erp.core.checkout.SplitPaymentPlan
+import cloud.dcompany.erp.core.db.HeldOrderCacheEntity
 import cloud.dcompany.erp.core.db.MenuCategoryEntity
 import cloud.dcompany.erp.core.db.MenuItemEntity
 import cloud.dcompany.erp.core.db.SyncState
@@ -628,6 +629,39 @@ class PosEmptyCatalogueUiTest {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    @Test
+    fun registerOpensUnpaidGamingBillForVerificationInline() = openUnpaidGamingBill(screenWidthDp = 1280)
+
+    @Test
+    fun registerOpensUnpaidGamingBillForVerificationInCompactDialog() = openUnpaidGamingBill(screenWidthDp = 600)
+
+    private fun openUnpaidGamingBill(screenWidthDp: Int) {
+        val review = heldDiscountReview(0, 23_000L, 23_000L, 1L)
+        val order = HeldOrderCacheEntity(
+            id = review.orderId, invoiceNo = "QA-23", type = "gaming", sourceLabel = review.sourceLabel,
+            totalMinor = review.totalMinor, paidMinor = 0, itemsCount = 1, customerName = null,
+            createdAt = "2026-01-01T12:00:00Z", heldAt = null,
+        )
+        val state = mutableStateOf(PosUiState(
+            online = true, canCollectPayment = true, activeShiftId = "shift-1", heldOrders = listOf(order),
+        ))
+        val requests = mutableListOf<String>()
+        renderDynamic(
+            state = state, screenWidthDpOverride = screenWidthDp,
+            onPrepareHeldOrder = {
+                requests += it.id
+                state.value = state.value.copy(heldOrderReview = review)
+            },
+            onConfirmHeldOrder = { _, _, _ -> error("Selecting a bill must not collect payment") },
+        )
+        compose.onNodeWithText("Bills (1)").assertIsEnabled().performClick()
+        compose.onNodeWithText("Awaiting payment (1)").assertIsDisplayed()
+        compose.onNodeWithText("PS5 Station 3").assertIsEnabled().performClick()
+        compose.onNodeWithText("Review PS5 Station 3").assertIsDisplayed()
+        compose.onNodeWithTag("pos-bill-queue").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(order.id), requests) }
     }
 
     @Test
@@ -1258,6 +1292,7 @@ class PosEmptyCatalogueUiTest {
         productionWindowInsets: Boolean = false,
         favouriteItemIds: State<Set<String>>? = null,
         onToggleFavourite: ((String) -> Unit)? = null,
+        onPrepareHeldOrder: (HeldOrderCacheEntity) -> Unit = {},
     ) {
         if (productionWindowInsets) {
             compose.activityRule.scenario.onActivity { activity ->
@@ -1316,7 +1351,7 @@ class PosEmptyCatalogueUiTest {
                             onCaptureSplit = onCaptureSplit,
                             onRetryRejectedSale = {},
                             onRetryHeldPayment = {},
-                            onPrepareHeldOrder = {},
+                            onPrepareHeldOrder = onPrepareHeldOrder,
                             onUpdateHeldOrderDiscount = onUpdateHeldOrderDiscount,
                             onContinueHeldOrder = {},
                             onConfirmHeldOrder = onConfirmHeldOrder,

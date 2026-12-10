@@ -7,15 +7,21 @@ import type { Me } from '@/modules/auth/AuthContext';
 import PosWorkspace from './PosWorkspace';
 import LivePOSScreen from './LivePOSScreen';
 import { clearOwnerWorkspaces } from '@/lib/owner-workspace';
-import type { OrderDTO } from '@/lib/erp-api';
+import type { HeldOrdersResult, OrderDTO, OrderListItemDTO } from '@/lib/erp-api';
 import { normalizePosRetryDraft, type PosRetryDraft } from '@/lib/retry-drafts';
 
 const mocks = vi.hoisted(() => ({
+  refreshOrders: undefined as undefined | (() => void), listHeld: vi.fn(), getSession: vi.fn(),
   me: null as Me | null, orders: vi.fn(), receipts: vi.fn(), create: vi.fn(), claim: vi.fn(), publish: vi.fn(), pay: vi.fn(), bundle: vi.fn(), void: vi.fn(), discount: vi.fn(), release: vi.fn(), getOrder: vi.fn(),
 }));
 vi.mock('@/modules/auth/AuthContext', () => ({ useAuth: () => ({ me: mocks.me, demo: false, terminalId: 'terminal', terminalReady: true, terminalOptions: [] }) }));
 vi.mock('@/components/ui/Notifications', () => ({ useNotifications: () => ({ success: vi.fn(), info: vi.fn(), error: vi.fn(), warning: vi.fn() }) }));
-vi.mock('@/lib/realtime', () => ({ subscribeRealtime: () => () => undefined }));
+vi.mock('@/lib/realtime', () => ({
+  subscribeRealtime: (resource: string, listener: () => void) => {
+    if (resource === 'orders') mocks.refreshOrders = listener;
+    return () => { if (mocks.refreshOrders === listener) mocks.refreshOrders = undefined; };
+  },
+}));
 vi.mock('@/hooks/useRealtimeRefresh', () => ({ useRealtimeRefresh: () => undefined }));
 vi.mock('@/lib/erp-api', () => ({
   menu: {
@@ -23,9 +29,9 @@ vi.mock('@/lib/erp-api', () => ({
     categories: async () => [{ id: 'drinks', name: 'Drinks', is_gaming_centre_catalog: true }],
   },
   shifts: { list: async () => [{ id: 'shift', company_id: 'company', branch_id: 'branch', terminal_id: 'terminal', status: 'open', opened_by: 'actor', opened_at: '2026-11-07T08:00:00Z', opening_float_minor: 0, pos_collections_minor: 0, membership_collections_minor: 0, gross_collections_minor: 0 }] },
-  orders: { list: mocks.orders, get: mocks.getOrder },
+  orders: { list: mocks.orders, listHeld: mocks.listHeld, get: mocks.getOrder },
   receipts: { list: mocks.receipts },
-  gaming: { listStations: async () => [] },
+  gaming: { listStations: async () => [], getSession: mocks.getSession },
   staff: { listUsers: async () => [] },
   customers: {}, memberships: {},
   captureCustomerDirectoryEvidence: vi.fn(),
@@ -50,13 +56,16 @@ beforeEach(() => {
     request: (_name: string, _options: unknown, callback: (lock: { name: string }) => Promise<unknown>) => callback({ name: _name }),
   } });
   mocks.me = identity;
+  mocks.listHeld.mockImplementation(async (): Promise<HeldOrdersResult> => ({
+    rows: await mocks.orders(), warning: null,
+  }));
   mocks.orders.mockResolvedValue([]); mocks.receipts.mockResolvedValue({ items: [], next_cursor: null, has_more: false });
   mocks.release.mockResolvedValue({});
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); localStorage.clear(); });
-async function render(node: React.ReactNode) {
-  await act(async () => { root.render(<MemoryRouter initialEntries={['/pos?resume=held']}><Suspense fallback={<p>Loading workspace</p>}>{node}</Suspense></MemoryRouter>); });
+async function render(node: React.ReactNode, route = '/pos?resume=held') {
+  await act(async () => { root.render(<MemoryRouter initialEntries={[route]}><Suspense fallback={<p>Loading workspace</p>}>{node}</Suspense></MemoryRouter>); });
 }
 async function clickText(text: string) {
   const button = [...document.querySelectorAll('button')].find((element) => element.textContent?.trim().includes(text));
@@ -100,6 +109,86 @@ it('Store Staff live POS can build a sale and edit manual discounts while queued
   expect(mocks.void).not.toHaveBeenCalled();
 });
 
+function gamingBill(id: string): OrderListItemDTO {
+  return {
+    id, invoice_no: null, type: 'session', status: 'held', table_id: null,
+    source_label: id, total_minor: 1000, items_count: 1, customer_name: null,
+    created_at: new Date().toISOString(), held_at: null, checkout_version: 1,
+    paid_minor: 0, refundable_minor: 0, pending_refund_minor: 0, payment_methods: [],
+  };
+}
+
+function canUseRegister() {
+  mocks.me = { ...identity, roles: ['store_staff'], effective_permissions: ['pos.read', 'pos.write', 'menu.read'] };
+}
+
+it.each(['success', 'failure'])('keeps the new Gaming bill when an older queue refresh finishes with %s', async (outcome) => {
+  canUseRegister();
+  await render(<LivePOSScreen />);
+  let resolveOld!: (rows: OrderListItemDTO[]) => void;
+  let rejectOld!: (error: Error) => void;
+  mocks.orders.mockReturnValueOnce(new Promise<OrderListItemDTO[]>((resolve, reject) => {
+    resolveOld = resolve;
+    rejectOld = reject;
+  }));
+  await clickText('Incoming orders');
+  expect(mocks.refreshOrders).toBeTypeOf('function');
+  mocks.orders.mockResolvedValueOnce([gamingBill('Newly sent PS5 bill')]);
+  await act(async () => { mocks.refreshOrders!(); });
+  await act(async () => {
+    if (outcome === 'success') resolveOld([gamingBill('Superseded bill')]);
+    else rejectOld(new Error('Superseded refresh failed'));
+  });
+  expect(host.textContent).toContain('Newly sent PS5 bill');
+  expect(host.textContent).not.toContain('Superseded');
+  expect(host.textContent).not.toContain('Retry queue');
+  expectNoMutation();
+});
+
+it('keeps previously seen bills during a partial refresh, drops paid rows after a full refresh, and excludes private drafts', async () => {
+  canUseRegister();
+  const previous = gamingBill('Previously seen bill');
+  const incoming = gamingBill('New incoming bill');
+  const privateDraft = { ...gamingBill('Private open draft'), status: 'open' };
+  mocks.listHeld.mockResolvedValue({ rows: [previous], warning: null });
+  await render(<LivePOSScreen />);
+  await clickText('Incoming orders');
+  expect(host.textContent).toContain(previous.id);
+  mocks.listHeld.mockResolvedValueOnce({ rows: [incoming, privateDraft], warning: 'Only the first page loaded' });
+  await act(async () => { mocks.refreshOrders!(); });
+  expect(host.textContent).toContain(incoming.id);
+  expect(host.textContent).toContain(previous.id);
+  expect(host.textContent).toContain('Only the first page loaded');
+  expect(host.textContent).not.toContain(privateDraft.id);
+  mocks.listHeld.mockResolvedValueOnce({ rows: [incoming], warning: null });
+  await act(async () => { mocks.refreshOrders!(); });
+  expect(host.textContent).not.toContain(previous.id);
+  expect(host.textContent).not.toContain('Retry queue');
+  expect(host.textContent).toContain(incoming.id);
+  expectNoMutation();
+});
+
+it('does not merge bills from the previous cashier into a new cashier’s partial queue', async () => {
+  canUseRegister();
+  const oldBill = gamingBill('First cashier bill');
+  mocks.listHeld.mockResolvedValue({ rows: [oldBill], warning: null });
+  await render(<LivePOSScreen />);
+  await clickText('Incoming orders');
+  expect(host.textContent).toContain(oldBill.id);
+  let finishOld!: (result: HeldOrdersResult) => void;
+  mocks.listHeld.mockReturnValueOnce(new Promise<HeldOrdersResult>((resolve) => { finishOld = resolve; }));
+  await act(async () => { mocks.refreshOrders!(); });
+  mocks.me = { ...mocks.me!, user_id: 'second-cashier' };
+  const nextBill = gamingBill('Second cashier bill');
+  mocks.listHeld.mockResolvedValue({ rows: [nextBill], warning: 'Partial queue' });
+  await render(<LivePOSScreen />);
+  await act(async () => { finishOld({ rows: [oldBill], warning: null }); });
+  expect(host.textContent).toContain(nextBill.id);
+  expect(host.textContent).toContain('Partial queue');
+  expect(host.textContent).not.toContain(oldBill.id);
+  expectNoMutation();
+});
+
 function preparedBill(held: boolean) {
   mocks.me = { ...identity, roles: ['store_staff'], effective_permissions: ['pos.read', 'pos.write', 'pos.discount.large', 'pos.shift.open', 'pos.shift.close', 'gaming.read', 'gaming.write', 'menu.read'] };
   const order: OrderDTO = {
@@ -124,7 +213,50 @@ function preparedBill(held: boolean) {
   };
   expect(normalizePosRetryDraft(draft)?.retry?.key).toBe('saved-attempt');
   localStorage.setItem('pos-draft:company:branch:actor:terminal', JSON.stringify(draft));
+  return order;
 }
+
+it.each(['match', 'open-draft', 'other-session', 'other-shift'])('verifies an exact Gaming link beyond a capped queue (%s)', async (scenario) => {
+  const order = preparedBill(false);
+  const draftKey = 'pos-draft:company:branch:actor:terminal';
+  localStorage.removeItem(draftKey);
+  const target = { ...order, id: 'sent-bill', type: 'session', status: scenario === 'open-draft' ? 'open' : 'held' };
+  mocks.getOrder.mockResolvedValue(target);
+  mocks.getSession.mockResolvedValue({
+    order_id: scenario === 'other-session' ? 'other-bill' : target.id,
+    shift_id: scenario === 'other-shift' ? 'other-shift' : 'shift',
+  });
+  mocks.listHeld.mockResolvedValue({ rows: [gamingBill('visible-bill')], warning: 'Legacy capped list' });
+  await render(<LivePOSScreen />, '/pos?incoming=sent-bill&session=session&shift=shift&terminal=terminal');
+  expect(mocks.getOrder).toHaveBeenCalledWith('sent-bill');
+  expect(mocks.getSession).toHaveBeenCalledExactlyOnceWith('session');
+  if (scenario !== 'match') {
+    await act(async () => { mocks.refreshOrders!(); });
+    expect(mocks.getOrder).toHaveBeenCalledTimes(1);
+  }
+  const draft = JSON.parse(localStorage.getItem(draftKey) ?? '{}') as PosRetryDraft;
+  if (scenario === 'match') expect(draft.resumingOrderId).toBe(target.id);
+  else expect(draft.resumingOrderId).toBeFalsy();
+  expectNoMutation();
+});
+
+it('discards a delayed exact bill lookup after staff leave the register', async () => {
+  const base = preparedBill(false);
+  const draftKey = 'pos-draft:company:branch:actor:terminal';
+  localStorage.removeItem(draftKey);
+  const target: OrderDTO = { ...base, id: 'delayed-order', type: 'session' };
+  let finishLookup!: (order: OrderDTO) => void;
+  mocks.getOrder.mockReturnValueOnce(new Promise<OrderDTO>((resolve) => { finishLookup = resolve; }));
+  mocks.listHeld.mockResolvedValue({ rows: [], warning: 'Legacy capped list' });
+  await render(<LivePOSScreen />, '/pos?incoming=delayed-order&session=session&shift=shift&terminal=terminal');
+  expect(mocks.getOrder).toHaveBeenCalledWith(target.id);
+  await render(<p>Left the register</p>);
+  await act(async () => { finishLookup(target); });
+  expect(mocks.getSession).not.toHaveBeenCalled();
+  const draft = JSON.parse(localStorage.getItem(draftKey) ?? '{}') as PosRetryDraft;
+  expect(draft.resumingOrderId).toBeFalsy();
+  expectNoMutation();
+});
 
 it('Store Staff can cancel a held payment by releasing its claim without POS void authority', async () => {
   preparedBill(true); await render(<LivePOSScreen />);

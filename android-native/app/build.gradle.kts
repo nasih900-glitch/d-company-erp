@@ -85,8 +85,8 @@ android {
         // Build 52 is immutable withheld predecessor history. This release keeps
         // Room 58 under a direct version code so CI and upgrade checks cannot
         // produce different identities from a local Gradle property.
-        versionCode = 90
-        versionName = "3.1.84"
+        versionCode = 91
+        versionName = "3.1.85"
         buildConfigField("boolean", "DIRECT_UPDATES_ENABLED", "false")
         buildConfigField("String", "DISTRIBUTION_CHANNEL", buildConfigString("play"))
 
@@ -110,6 +110,15 @@ android {
 
     buildTypes {
         debug {
+            manifestPlaceholders["debugAppLabel"] = "@string/app_name"
+            // The review APK uses the production screens with a separate Android sandbox.
+            if (providers.gradleProperty("dcompany.tabletTest").orNull == "true") {
+                require(debugApiUri?.host in setOf("127.0.0.1", "10.0.2.2", "localhost")) {
+                    "The tablet test APK requires a local test server."
+                }
+                applicationIdSuffix = ".tablettest"
+                manifestPlaceholders["debugAppLabel"] = "D Company ERP 91 Test"
+            }
             // Debug-only escape hatch for isolated emulator acceptance tests.
             // Release builds remain pinned to the production HTTPS endpoint.
             buildConfigField("String", "API_BASE_URL", buildConfigString(debugApiBaseUrl))

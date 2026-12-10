@@ -448,6 +448,20 @@ class WorkspaceScaffoldUiTest {
     }
 
     @Test
+    fun landscapeDockCanSwitchToSidebarWhileKeepingTheSelectedModule() {
+        val layout = ReviewLayoutController(ReviewLayoutSnapshot(useBottomDock = true)) {}
+        render(width = 1_280.dp, height = 800.dp, reviewLayout = layout)
+        compose.onNodeWithTag("workspace-dock-Dashboard").assertIsSelected()
+        compose.onNodeWithTag("workspace-dock-Gaming").performClick()
+        compose.onNodeWithTag("workspace-dock-Gaming").assertIsSelected()
+        compose.runOnIdle { layout.setBottomDock(false) }
+        compose.onNodeWithTag("workspace-bottom-dock").assertDoesNotExist()
+        compose.onNodeWithTag("workspace-rail-Gaming").assertIsSelected()
+        compose.runOnIdle { layout.undo() }
+        compose.onNodeWithTag("workspace-dock-Gaming").assertIsSelected()
+    }
+
+    @Test
     fun landscapeRailPreservesPermissionsTargetsNavigationAndState() {
         assertRequestedDisplayHost()
         val viewportWidth = mutableStateOf(1_280.dp)
@@ -2746,6 +2760,7 @@ class WorkspaceScaffoldUiTest {
         restorationTester: StateRestorationTester? = null,
         onDestinationChanged: (Destination) -> Unit = {},
         onFeatureConstructed: (Destination) -> Unit = {},
+        reviewLayout: ReviewLayoutController? = null,
     ) {
         val current = currentDestinationState ?: mutableStateOf(Destination.Dashboard)
         val fixture: @Composable () -> Unit = {
@@ -2808,6 +2823,7 @@ class WorkspaceScaffoldUiTest {
                             onRailDestinationAccepted = onDestinationChanged,
                             railScrubTrace = railScrubTrace,
                             backgroundState = backgroundStateState?.value ?: WorkspaceBackgroundUiState(),
+                            reviewLayout = reviewLayout,
                             commandDialogRootObserver = commandDialogRootObserver,
                             commandDialogSceneObserver = commandDialogSceneObserver,
                             overlays = overlays,

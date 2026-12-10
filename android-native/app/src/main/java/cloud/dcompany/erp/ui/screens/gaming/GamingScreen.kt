@@ -746,6 +746,14 @@ internal fun GamingScreen(
         emptyList()
     }
     val gridState = rememberLazyGridState()
+    val floorOrder = remember(orderedStations) { orderedStations.map(Station::id) }
+    var floorVisible by rememberSaveable { mutableStateOf(true) }
+    var frontStationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var compactScrollTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusSessionId, focusStationId) {
+        if (focusSessionId != null && focusStationId != null) floorVisible = false
+    }
+    val showCompactFloor = reviewLayout != null && floorVisible
     val gridHeaderCount = 3 + // alarm, metrics, filters
         (if (!access.canManageSessions) 1 else 0) +
         (if (startTerminalBlockMessage != null) 1 else 0) +
@@ -756,10 +764,17 @@ internal fun GamingScreen(
         (if (posLinkedReviewSessions.isNotEmpty()) 1 else 0) +
         (if (state.needsCancellation.isNotEmpty()) 1 else 0) +
         (if (state.readyForPos.isNotEmpty()) 1 else 0)
+    val compactHeaderCount = gridHeaderCount + if (reviewLayout != null && visibleStations.isNotEmpty()) 1 else 0
+    LaunchedEffect(compactScrollTarget, showCompactFloor, visibleStations, compactHeaderCount) {
+        val target = compactScrollTarget ?: return@LaunchedEffect
+        val index = visibleStations.indexOfFirst { it.id == target }
+        if (!showCompactFloor && index >= 0) gridState.scrollToItem(compactHeaderCount + index)
+        compactScrollTarget = null
+    }
     val focusIndex = focusStationId?.let { id -> visibleStations.indexOfFirst { it.id == id } }
         ?.takeIf { it >= 0 }
-    LaunchedEffect(focusStationId, focusIndex, gridHeaderCount) {
-        if (focusIndex != null) gridState.animateScrollToItem(gridHeaderCount + focusIndex)
+    LaunchedEffect(focusStationId, focusIndex, compactHeaderCount) {
+        if (focusIndex != null) gridState.animateScrollToItem(compactHeaderCount + focusIndex)
     }
     val commandAttentionCount = gamingCommandAttentionCount(
         canManageSessions = access.canManageSessions,
@@ -875,6 +890,11 @@ internal fun GamingScreen(
                     reviewLayout = reviewLayout,
                     onReviewStationMoved = moveStation,
                     layoutGesturesEnabled = !touchExplorationEnabled,
+                    floorOrder = floorOrder,
+                    floorVisible = floorVisible,
+                    onToggleFloor = { floorVisible = !floorVisible },
+                    frontStationId = frontStationId,
+                    onBringStationForward = { frontStationId = it },
                 )
                 return@BoxWithConstraints
             }
@@ -1046,7 +1066,28 @@ internal fun GamingScreen(
                 )
             }
 
-            if (visibleStations.isEmpty()) {
+            if (reviewLayout != null && visibleStations.isNotEmpty()) {
+                item(key = "floor-controls", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    GamingFloorControls(
+                        floorVisible = showCompactFloor,
+                        onToggleView = { floorVisible = !floorVisible },
+                        layout = reviewLayout, stations = visibleStations, onBringForward = { frontStationId = it },
+                    )
+                }
+            }
+            if (showCompactFloor && reviewLayout != null && visibleStations.isNotEmpty()) {
+                item(key = "station-floor", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    GamingStationFloor(
+                        state, floorOrder, visibleStations, reviewLayout, wallClock, focusStationId,
+                        frontStationId, { frontStationId = it },
+                        onSelect = { id ->
+                            floorVisible = false
+                            compactScrollTarget = id
+                        },
+                        gesturesEnabled = !touchExplorationEnabled,
+                    )
+                }
+            } else if (visibleStations.isEmpty()) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     SectionCard(
                         title = "Station workspace",
@@ -2087,6 +2128,11 @@ internal fun GamingCommandWorkspace(
     onReviewStationMoved: ((stationId: String, targetId: String) -> Unit)? = null,
     layoutGesturesEnabled: Boolean = true,
     showAlarmPermissionNotice: Boolean = true,
+    floorOrder: List<String>? = null,
+    floorVisible: Boolean = false,
+    onToggleFloor: () -> Unit = {},
+    frontStationId: String? = null,
+    onBringStationForward: (String) -> Unit = {},
 ) {
     // Selection and expansion share the station board's scroll owner.
     val compactListState = rememberLazyListState()
@@ -2903,7 +2949,22 @@ internal fun GamingCommandWorkspace(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             if (!scrollBoardChromeForIme) boardChrome()
-            if (visibleStations.isEmpty()) {
+            val canShowFloor = reviewLayout != null && floorOrder != null && !showDetail &&
+                !scrollBoardChromeForIme && visibleStations.isNotEmpty()
+            if (canShowFloor && reviewLayout != null) {
+                GamingFloorControls(
+                    floorVisible, onToggleFloor, reviewLayout, visibleStations, onBringStationForward,
+                )
+            }
+            if (canShowFloor && floorVisible && reviewLayout != null && floorOrder != null) {
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    GamingStationFloor(
+                        state, floorOrder, visibleStations, reviewLayout, wallClock, focusStationId,
+                        frontStationId, onBringStationForward, onSelectStation, layoutGesturesEnabled,
+                        modifier = Modifier.verticalScroll(rememberScrollState()), minimumHeight = maxHeight,
+                    )
+                }
+            } else if (visibleStations.isEmpty()) {
                 DesignedEmptyState(
                     title = "No stations in this filter",
                     body = "Choose All or another station type to return to the board.",
@@ -4550,6 +4611,7 @@ internal fun GamingStationTile(
     compactHeight: Boolean = false,
     compactRowHeight: Dp = 60.dp,
     modifier: Modifier = Modifier,
+    arranging: Boolean = false,
 ) {
     val shouldTick = session?.status == "active" ||
         (session?.status == "starting" && session.localState == GamingSessionState.START_PENDING)
@@ -4652,11 +4714,17 @@ internal fun GamingStationTile(
                 else MaterialTheme.colorScheme.surface,
             )
             .border(if (highlighted) 2.dp else 1.dp, borderColor, Radius.shapeLg)
-            .clickable(role = Role.Button, onClick = onSelect)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (arranging) "Bring station forward" else null,
+                onClick = onSelect,
+            )
             .testTag("gaming-station-" + station.id)
             .semantics {
                 this.selected = selected
-                contentDescription = if (startsSessionOnTap) {
+                contentDescription = if (arranging) {
+                    "${station.name}. ${presentation.statusLabel}"
+                } else if (startsSessionOnTap) {
                     station.name + ". Available. Start session. " + supportingValue
                 } else if (session == null) {
                     "${station.name}. ${if (missingTariff) "Rates unavailable" else presentation.statusLabel}. " +
@@ -6708,6 +6776,9 @@ internal fun stationPresentation(
     nowMillis: Long,
     hasActiveAddons: Boolean = false,
 ): StationPresentation {
+    if (session?.localState == GamingSessionState.SEND_PENDING && session.orderId != null) {
+        return StationPresentation(StationVisualState.SendPending, "Loading POS bill", UiTone.Information, Icons.Filled.CloudUpload)
+    }
     if (session == null) {
         return if (station.isActive) {
             StationPresentation(StationVisualState.Available, "Available", UiTone.Success, Icons.Filled.CheckCircle)

@@ -300,32 +300,33 @@ internal fun GamingDurationDial(
             ) {
                 val radius = size.minDimension * 0.40f
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val tickOuter = radius - 12.dp.toPx()
+                val tickOuter = radius * (88f / 96f)
 
                 drawCircle(
                     color = dialCentre,
-                    radius = radius - 6.dp.toPx(),
+                    radius = radius,
                     center = center,
                 )
                 drawCircle(
-                    dialTrack.copy(alpha = 0.52f),
-                    radius = radius + 8.dp.toPx(), center = center,
+                    dialAccentSoft.copy(alpha = 0.42f),
+                    radius = radius * (106f / 96f), center = center,
                     style = Stroke(1.dp.toPx()),
                 )
                 drawCircle(
-                    dialTrack.copy(alpha = 0.34f),
-                    radius = radius - 23.dp.toPx(), center = center,
+                    dialAccentSoft.copy(alpha = 0.28f),
+                    radius = radius * (74f / 96f), center = center,
                     style = Stroke(1.dp.toPx()),
                 )
                 repeat(60) { index ->
                     val angle = Math.toRadians((index * 360f / 60f).toDouble())
                     val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
-                    val inner = tickOuter - (if (index % 5 == 0) 9.dp.toPx() else 4.dp.toPx())
+                    val major = index % 5 == 0
+                    val inner = radius * (if (major) 79f / 96f else 84f / 96f)
                     drawLine(
-                        color = dialAccentSoft.copy(alpha = if (index % 5 == 0) 0.58f else 0.28f),
+                        color = dialAccentSoft.copy(alpha = if (major) 0.76f else 0.40f),
                         start = center + direction * inner,
                         end = center + direction * tickOuter,
-                        strokeWidth = if (index % 5 == 0) 1.1.dp.toPx() else 0.7.dp.toPx(),
+                        strokeWidth = if (major) 1.4.dp.toPx() else 1.dp.toPx(),
                     )
                 }
                 drawCircle(

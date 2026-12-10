@@ -97,6 +97,12 @@ interface ErpApi {
         @Query("limit") limit: Int = 500,
     ): List<OrderListItem>
 
+    @GET("pos/orders?status=held")
+    suspend fun heldOrderPage(
+        @Query("limit") limit: Int,
+        @Query("held_cursor") cursor: String?,
+    ): retrofit2.Response<List<OrderListItem>>
+
     @POST("pos/orders")
     suspend fun createOrder(
         @Body body: CreateOrderRequest,

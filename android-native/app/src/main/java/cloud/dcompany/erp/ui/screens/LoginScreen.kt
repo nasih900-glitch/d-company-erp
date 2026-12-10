@@ -54,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.core.view.ViewCompat
@@ -422,12 +426,24 @@ internal fun LoginWorkspace(
     var restoreVisibleKeyboard by remember { mutableStateOf(false) }
 
     LaunchedEffect(successfulEmail) { successfulEmail?.let { email = it } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                password = ""
+                showPassword = false
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val canSubmit = email.isNotBlank() && password.isNotBlank() && !signingIn
     fun submit() {
         if (canSubmit) {
             inputToRestore = null
             focus.clearFocus()
             keyboard?.hide()
+            showPassword = false
             onSignIn(email, password)
         }
     }
@@ -545,7 +561,7 @@ internal fun LoginWorkspace(
                                 Spacer(Modifier.height(24.dp))
                             }
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
+                                text = "v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
                                 modifier = Modifier.width(geometry.controlWidth.dp)
                                     .padding(top = 8.dp, bottom = 10.dp)
                                     .testTag("login-version"),
@@ -593,7 +609,7 @@ internal fun LoginWorkspace(
                                 Modifier.fillMaxWidth().padding(top = 28.dp),
                             ) { LoginFormContainer(wide = false, content = form) }
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
+                                text = "v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
                                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp)
                                     .testTag("login-version"),
                                 style = MaterialTheme.typography.labelSmall,

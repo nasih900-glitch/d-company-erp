@@ -230,7 +230,9 @@ def verify_compose(attestation, retained, base, pinned, *, version="3.1.79"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--same-schema-successor", action="store_true")
+    successor = parser.add_mutually_exclusive_group()
+    successor.add_argument("--same-schema-successor", action="store_const", const=90, dest="successor_build")
+    successor.add_argument("--successor-build", type=int, choices=(90, 91))
     sub = parser.add_subparsers(dest="mode", required=True)
     commands = {
         "pre": (verify_before, ("before", "pre_fleet")),
@@ -247,15 +249,16 @@ def main():
             command.add_argument(field)
     args = parser.parse_args()
     function, fields = commands[args.mode]
-    release = "Build 90" if args.same_schema_successor else "Build 72"
-    if args.same_schema_successor:
+    release = f"Build {args.successor_build or 72}"
+    if args.successor_build:
+        version = {90: "3.1.84", 91: "3.1.85"}[args.successor_build]
         function = {
             "pre": verify_same_schema_before,
             "restore": verify_same_schema_restore,
             "fleet-equal": verify_same_schema_fleet,
             "post": verify_same_schema_after,
-            "image-override": lambda *values: image_override(*values, version="3.1.84"),
-            "compose": lambda *values: verify_compose(*values, version="3.1.84"),
+            "image-override": lambda *values: image_override(*values, version=version),
+            "compose": lambda *values: verify_compose(*values, version=version),
         }.get(args.mode, function)
     try:
         result = function(*(PREVIOUS["read"](getattr(args, field)) for field in fields))

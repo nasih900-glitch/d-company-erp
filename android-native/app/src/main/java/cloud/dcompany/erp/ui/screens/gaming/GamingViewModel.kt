@@ -147,7 +147,7 @@ data class GamingUiState(
         .filter { session ->
             session.stationId == stationId && (
                 session.status in setOf("starting", "start_failed", "active", "paused", "stopping") ||
-                    (session.status == "ended" && session.orderId == null)
+                    (session.status == "ended" && (session.orderId == null || session.localState == GamingSessionState.SEND_PENDING))
                 )
         }
         // This selector is operational authority for occupancy, start and
@@ -163,7 +163,7 @@ data class GamingUiState(
     val posLinkedReviewSessions: List<GameSession>
         get() = sessions
             .asSequence()
-            .filter { it.status == "ended" && !it.orderId.isNullOrBlank() }
+            .filter { it.status == "ended" && !it.orderId.isNullOrBlank() && it.localState != GamingSessionState.SEND_PENDING }
             .sortedWith(compareByDescending(GameSession::startAt).thenByDescending(GameSession::id))
             .toList()
 
@@ -208,7 +208,10 @@ data class GamingUiState(
      * only the play charge while consumed items remain payable.
      */
     fun pendingBillSnapshotMinor(session: GameSession): Long =
-        Math.addExact(
+        if (session.localState == GamingSessionState.SEND_PENDING && session.orderId != null) {
+            // A confirmed handoff receipt already includes the item lines.
+            session.amountMinor ?: 0L
+        } else Math.addExact(
             session.amountMinor ?: 0L,
             gamingSessionAddonBillableTotalMinor(addonsFor(session)),
         )
@@ -3311,6 +3314,7 @@ class GamingViewModel : ViewModel() {
         operations.launch(viewModelScope, onRejected = { if (busyStationId.value == session.stationId) busyStationId.value = null; error.value = "Resolve the original till handover before continuing Gaming. Saved work is retained." }) {
             try {
                 var changed = true
+                var alreadySent = false
                 if (!appCtx.cacheIsolation.commitIfCurrentOrNotifyStale(
                         lease = scopeLease,
                         onStale = { error.value = workspaceMessage },
@@ -3318,7 +3322,14 @@ class GamingViewModel : ViewModel() {
                         db.withTransaction {
                             val dao = db.gamingDao()
                             val existing = dao.localSessionByEitherId(session.id)
-                            if (
+                            if (existing?.state == GamingSessionState.SEND_PENDING) {
+                                // A repeated tap can reach us before the Room projection updates.
+                                changed = true
+                            } else if (!existing?.orderId.isNullOrBlank() ||
+                                !dao.sessionCacheById(existing?.serverId ?: session.id)?.orderId.isNullOrBlank()
+                            ) {
+                                alreadySent = true
+                            } else if (
                                 dao.unresolvedSessionAddonActionCount(
                                     existing?.localId,
                                     existing?.serverId ?: session.id,
@@ -3329,42 +3340,56 @@ class GamingViewModel : ViewModel() {
                                 changed = dao.requestSessionSend(existing.localId) != 0
                             } else {
                                 dao.insertLocalSession(
-                                LocalGamingSessionEntity(
-                                    localId = UUID.randomUUID().toString(),
-                                    serverId = session.id,
-                                    stationId = session.stationId,
-                                    customerName = session.customerName,
-                                    customerPhone = session.customerPhone,
-                                    startedAtMillis = runCatching { Instant.parse(session.startAt).toEpochMilli() }
-                                        .getOrDefault(System.currentTimeMillis()),
-                                    state = GamingSessionState.SEND_PENDING,
-                                    status = session.status,
-                                    endAtMillis = session.endAt?.let { value ->
-                                        runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
-                                    },
-                                    billableMinutes = session.billableMinutes,
-                                    amountMinor = session.amountMinor,
-                                    shiftId = session.shiftId,
-                                    ratePerHourMinor = session.ratePerHourMinor,
-                                    packageId = session.packageId,
-                                    packagePriceMinor = session.packagePriceMinorSnapshot,
-                                    packageDurationMinutes = session.packageDurationMinutesSnapshot,
-                                    packageVariant = session.packageVariantSnapshot,
-                                    billingMode = session.billingMode,
-                                    packageStationTypeSnapshot = session.packageStationTypeSnapshot,
-                                    packagePricingTierSnapshot = session.packagePricingTierSnapshot,
-                                    extraControllers = session.extraControllers,
-                                ),
-                            )
+                                    LocalGamingSessionEntity(
+                                        localId = UUID.randomUUID().toString(),
+                                        serverId = session.id,
+                                        stationId = session.stationId,
+                                        customerName = session.customerName,
+                                        customerPhone = session.customerPhone,
+                                        startedAtMillis = runCatching { Instant.parse(session.startAt).toEpochMilli() }
+                                            .getOrDefault(System.currentTimeMillis()),
+                                        state = GamingSessionState.SEND_PENDING,
+                                        status = session.status,
+                                        endAtMillis = session.endAt?.let { value ->
+                                            runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+                                        },
+                                        billableMinutes = session.billableMinutes,
+                                        amountMinor = session.amountMinor,
+                                        shiftId = session.shiftId,
+                                        ratePerHourMinor = session.ratePerHourMinor,
+                                        packageId = session.packageId,
+                                        packagePriceMinor = session.packagePriceMinorSnapshot,
+                                        packageDurationMinutes = session.packageDurationMinutesSnapshot,
+                                        packageVariant = session.packageVariantSnapshot,
+                                        billingMode = session.billingMode,
+                                        packageStationTypeSnapshot = session.packageStationTypeSnapshot,
+                                        packagePricingTierSnapshot = session.packagePricingTierSnapshot,
+                                        extraControllers = session.extraControllers,
+                                    ),
+                                )
                             }
                         }
                     }
                 ) return@launch
+                if (alreadySent) {
+                    notice.value = "This Gaming bill was already sent to POS."
+                    return@launch
+                }
                 if (!changed) {
                     error.value = "This session is not ready to send. Refresh Gaming and try again."
                     return@launch
                 }
-                appCtx.sync.requestSync()
+                notice.value = "Bill saved on this tablet for delivery to POS."
+                try {
+                    appCtx.sync.requestSync()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("GamingViewModel", "Saved POS handoff awaits the next sync", failure)
+                    notice.value = "Bill saved on this tablet. Use Sync to resume delivery to POS."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 error.value = "The POS handoff was not saved on this tablet. Try Send to POS again."
             } finally {
@@ -5346,7 +5371,7 @@ internal fun Order.toHeldOrderCache() = HeldOrderCacheEntity(
     paidMinor = paidMinor,
     itemsCount = lines.size,
     customerName = customerName,
-    createdAt = createdAt,
+    createdAt = createdAt.ifBlank { openedAt.orEmpty() },
     heldAt = heldAt,
     checkoutVersion = checkoutVersion,
 )

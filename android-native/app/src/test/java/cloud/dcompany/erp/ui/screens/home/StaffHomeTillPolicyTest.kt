@@ -69,6 +69,8 @@ class StaffHomeTillPolicyTest {
     @Test
     fun `network and capability gates are independent of displayed name`() {
         val offline = staffHomeTillPresentation(fresh, false, true)
+        assertEquals("Last verified till: Running Operator", offline.operatorLabel)
+        assertEquals("Last verified · current status unavailable · Signed in: Signed-in Staff", offline.detail)
         assertFalse(offline.canStartHandover)
         assertEquals("Connect to the internet before handing over.", offline.handoverGuidance)
         assertFalse(staffHomeTillPresentation(fresh, true, false).canStartHandover)

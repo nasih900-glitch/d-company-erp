@@ -321,6 +321,11 @@ data class Order(
     @SerialName("customer_name") val customerName: String? = null,
     @SerialName("customer_phone") val customerPhone: String? = null,
     val notes: String? = null,
+    // The POS detail uses opened_at; list rows use created_at.
+    @SerialName("opened_at") val openedAt: String? = null,
+    // Supplied by the scoped Gaming handoff receipt; legacy POS detail omits them.
+    @SerialName("shift_id") val shiftId: String? = null,
+    @SerialName("terminal_id") val terminalId: String? = null,
 )
 
 @Serializable

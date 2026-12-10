@@ -38,7 +38,7 @@ from app.core.errors import (
 )
 from app.core.idempotency import check_or_reserve, store_response
 from app.core.middleware import parse_client_version_code
-from app.core.permissions import require_permission, requires
+from app.core.permissions import has_permission, require_permission, requires
 from app.core.pricing_lock import require_pricing_unlock
 from app.core.roles import has_owner_role
 from app.core.roles import has_owner_role
@@ -9022,11 +9022,28 @@ async def handoff_session_to_pos(
     )
 
 
+async def _session_send_result(session, tenant: TenantContext, order: Order, *, include_order: bool) -> dict:
+    result = {"order_id": str(order.id), "amount_minor": int(order.total_minor)}
+    if include_order and await has_permission(session, tenant, "pos.read"):
+        from app.api.v1.pos.router import _build_order_read, _require_order_read_visibility
+
+        _require_order_read_visibility(order, tenant)
+        # Inserting order lines advances the order version in a PostgreSQL trigger.
+        # SQLAlchemy still holds the version from the original order INSERT.
+        await session.refresh(order, attribute_names=["checkout_version"])
+        detail = await _build_order_read(session, order)
+        result["order"] = dict(
+            detail.model_dump(mode="json"), terminal_id=str(order.terminal_id), shift_id=str(order.shift_id)
+        )
+    return result
+
+
 @router.post("/sessions/{session_id}/send-to-pos", status_code=status.HTTP_201_CREATED)
 async def send_session_to_pos(
     session_id: UUID,
     session: SessionDep,
     tenant: TenantContext = Depends(requires("gaming.write")),
+    include_order: bool = False,
 ) -> dict:
     """Turn a stopped session's computed amount into a held POS order,
     ready for a cashier to find and bill — replacing the old manual
@@ -9056,10 +9073,7 @@ async def send_session_to_pos(
             terminal_id=tenant.terminal_id,
             operation="resuming a session sent to POS",
         )
-        return {
-            "order_id": str(existing_order.id),
-            "amount_minor": int(existing_order.total_minor),
-        }
+        return await _session_send_result(session, tenant, existing_order, include_order=include_order)
     if gs.status != "ended":
         raise BusinessRuleError("stop the session before sending it to POS")
     await _require_session_pos_eligible(session, gaming_session=gs)
@@ -9120,7 +9134,7 @@ async def send_session_to_pos(
         after={"order_id": str(order.id), "gaming_session_id": str(gs.id),
                "amount_minor": int(order.total_minor), "status": "held"},
     )
-    return {"order_id": str(order.id), "amount_minor": int(order.total_minor)}
+    return await _session_send_result(session, tenant, order, include_order=include_order)
 
 
 @router.post(

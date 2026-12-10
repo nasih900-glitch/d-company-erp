@@ -554,12 +554,17 @@ def test_normal_close_admits_exact_shift_without_requiring_audit_after_close(evi
     assert evidence[0]["fleet"]["pending_outbox_count"] == 5
 
 
-def test_build90_admits_normal_build86_close_with_unchanged_historical_fleet(evidence, normally_closed_tablet, monkeypatch):
+@pytest.mark.parametrize(("build", "tablet_build", "tablet_version"), [
+    (90, 86, "3.1.79"), (91, 86, "3.1.79"), (91, 90, "3.1.84"),
+])
+def test_same_schema_upgrade_verifies_reported_predecessor_close_and_historical_fleet(
+    evidence, normally_closed_tablet, monkeypatch, build, tablet_build, tablet_version,
+):
     current = evidence[0]
     current["fleet"]["database_revision"] = "0105"
-    normally_closed_tablet.update(version_code=86, version_name="3.1.79")
+    normally_closed_tablet.update(version_code=tablet_build, version_name=tablet_version)
     close = normally_closed_tablet["close_fence"]["normal_close"]
-    close["client_version_code"] = 86
+    close["client_version_code"] = tablet_build
     reviewed = {
         "candidate_images": {key: value for key, value in current["image_ids"].items() if key != "redis"},
         "retained_redis": {"redis": {"image_id": current["image_ids"]["redis"]}},
@@ -569,14 +574,14 @@ def test_build90_admits_normal_build86_close_with_unchanged_historical_fleet(evi
     known_fleet = copy.deepcopy(current["fleet"])
     verify_capture = UPGRADE_RUNTIME["verify_successor_capture"]
     monkeypatch.setitem(verify_capture.__globals__, "checked_document", lambda *args: known_fleet)
-    verify_capture(current, record, reviewed)
+    verify_capture(current, record, reviewed, build=build)
     close["client_version_code"] = 71
-    with pytest.raises(ValueError, match="completed Build 86 Android evidence"):
-        verify_capture(current, record, reviewed)
-    close["client_version_code"] = 86
+    with pytest.raises(ValueError, match=f"completed Build {tablet_build} Android evidence"):
+        verify_capture(current, record, reviewed, build=build)
+    close["client_version_code"] = tablet_build
     current["fleet"]["client_installation_guard_function_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="historical queues or their write guard changed"):
-        verify_capture(current, record, reviewed)
+        verify_capture(current, record, reviewed, build=build)
 
 
 def test_normal_close_has_no_age_cap_but_capture_is_fresh(evidence, normally_closed_tablet):
@@ -778,3 +783,20 @@ def test_tablet_capture_uses_one_readonly_snapshot_and_selected_parameter(monkey
     assert "'pending_outbox_count', c.pending_outbox_count" in sql
     assert "'observed_at', to_char(clock_timestamp()" in sql
     assert not any(word in sql.upper().split() for word in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"))
+
+
+def test_build91_accepts_only_the_corrected_build90_deployment_receipt(monkeypatch):
+    verify = UPGRADE_RUNTIME["successor_predecessor"]
+    predecessor = "f450007ee42c2a109ff648b8e95ddf4e8b63b6cc"
+    args = SimpleNamespace(build=91, repo_root=Path("/srv/erp"), project="erp",
+                           source_revision=predecessor, source_archive_sha256="a" * 64)
+    receipt = {"project": "erp", "source_archive_sha256": "a" * 64}
+    def read(root, revision, build):
+        assert (root, revision, build) == (args.repo_root, predecessor, 90)
+        return receipt, "b" * 64
+    monkeypatch.setitem(verify.__globals__, "read_deployment_receipt", read)
+    record = {"predecessor_receipt_sha256": "b" * 64}
+    assert verify(args, record) == receipt
+    args.source_revision = UPGRADE_RUNTIME["BUILD86_REVISION"]
+    with pytest.raises(ValueError, match="accepted Build 90 receipt"):
+        verify(args, record)

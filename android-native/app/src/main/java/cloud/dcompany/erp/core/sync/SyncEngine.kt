@@ -1,5 +1,6 @@
 package cloud.dcompany.erp.core.sync
 
+import cloud.dcompany.erp.ui.screens.gaming.SessionPosResult
 import android.util.Log
 import android.os.SystemClock
 import androidx.room.withTransaction
@@ -679,6 +680,7 @@ internal fun resourceRefreshFailureMessage(resource: String, failure: Throwable)
     val serverReason = when (failure) {
         is ApiException -> failure.message
         is FinanceReferenceRefreshException -> failure.message
+        is IncompleteHeldOrderQueue -> failure.message
         else -> null
     }
         ?.trim()
@@ -1323,7 +1325,7 @@ class SyncEngine private constructor(
         // pull, no new backend resource needed. Held orders piggyback on the
         // same trigger for the same reason — a table sending an order to POS
         // hits this same path, so the till's queue updates the instant it does.
-        "orders" to { pullRefundableOrders(); pullHeldOrders() },
+        "orders" to { refreshOrderWorkspaces(::pullHeldOrders, ::pullRefundableOrders) },
         // Canonical paid/refunded receipt history is a separate server read
         // model. It must never replace this tablet's immutable local payment
         // evidence, which still owns immediate acknowledgement and printing.
@@ -3143,7 +3145,7 @@ class SyncEngine private constructor(
                 dao.markSessionRejected(row.localId, rejectedState, msg)
             },
             push = { row ->
-                if (pushGamingSessionOne(row, phase)) changedHeldQueue = true
+                if (pushGamingSessionOne(row, phase, recoveryLease)) changedHeldQueue = true
             },
             madeProgress = { row ->
                 val current = dao.localSessionById(row.localId)
@@ -3154,7 +3156,15 @@ class SyncEngine private constructor(
                     hasServerId = current?.serverId != null,
                 )
             },
-            retainUnconfirmedWrite = { row, msg -> dao.notePendingSessionError(row.localId, msg) },
+            retainUnconfirmedWrite = { row, message ->
+                commitToCurrentScope(recoveryLease) {
+                    val pending = dao.localSessionById(row.localId)
+                    val detail = if (pending?.state == GamingSessionState.SEND_PENDING && pending.orderId != null) {
+                        "The server confirmed this Gaming bill. Its POS details will load when this tablet syncs."
+                    } else message
+                    dao.notePendingSessionError(row.localId, detail)
+                }
+            },
         )
         return changedHeldQueue
     }
@@ -3168,6 +3178,7 @@ class SyncEngine private constructor(
     private suspend fun pushGamingSessionOne(
         row: LocalGamingSessionEntity,
         phase: GamingSessionPushPhase,
+        lease: CacheScopeLease,
     ): Boolean {
         val dao = db.gamingDao()
         var serverId = row.serverId
@@ -3345,18 +3356,36 @@ class SyncEngine private constructor(
             if (dao.unresolvedSessionAddonActionCount(current.localId, current.serverId) > 0) {
                 return false
             }
-            val sent = gamingApi.sendToPos(
-                resolvedServerId,
-                outboxProvenanceHeaders(null, "gaming-session-send:${row.localId}"),
-            )
-            // The server has committed the financial handoff. Persist both
-            // local overlay and visible cache in one transaction before any
-            // best-effort refresh, so a later read failure cannot resurrect
-            // Payment Due or misclassify this as a failed Stop.
-            db.withTransaction {
-                dao.markSessionSent(row.localId, sent.orderId, sent.amountMinor)
-                dao.markCachedSessionSent(resolvedServerId, sent.orderId, sent.amountMinor)
+            if (cacheIsolation.currentLease() != lease) return false
+            val canReadOrders = currentResourceAccess().canPull("orders")
+            val held = db.heldOrderDao()
+            val priorHeld = if (canReadOrders) held.allForAlarms().associateBy { it.id } else emptyMap()
+            val retained = current.orderId?.let { orderId ->
+                SessionPosResult(orderId, requireNotNull(current.amountMinor))
             }
+            val sent = resolveGamingPosDelivery(
+                retained = retained,
+                canReadOrders = canReadOrders,
+                sourceShiftId = current.shiftId,
+                sourceTerminalId = lease.scope.terminalId,
+                send = {
+                    gamingApi.sendToPos(
+                        resolvedServerId,
+                        outboxProvenanceHeaders(null, "gaming-session-send:${row.localId}"),
+                        includeOrder = canReadOrders,
+                    )
+                },
+                retain = { receipt ->
+                    check(commitToCurrentScope(lease) {
+                        check(dao.retainPendingPosReceipt(row.localId, receipt.orderId, receipt.amountMinor) == 1)
+                    })
+                },
+                read = { orderId -> ApiClient.api.order(orderId) },
+            )
+            if (!commitToCurrentScope(lease) {
+                    db.commitGamingPosDelivery(row.localId, resolvedServerId, sent, priorHeld[sent.orderId])
+                }
+            ) return false
             // The successful handoff changes both shared views. Both resource
             // locks are already held, so these raw pulls do not re-enter the
             // non-reentrant serialiser.
@@ -5234,37 +5263,23 @@ class SyncEngine private constructor(
      * create-and-pay path and intentionally never acquires a checkout claim.
      */
     private suspend fun pullHeldOrders() {
-        val safeLimit = 500
-        cacheIsolation.fetchAndCommitScoped(
-            fetch = { ApiClient.api.orders(status = listOf("held"), limit = safeLimit) },
-            store = { orders ->
-                if (orders.size >= safeLimit) {
-                    // The endpoint has no pagination/completeness header. At
-                    // the hard cap, replacing would silently delete unseen
-                    // financial work from the local queue and its alarms.
-                    sessionAwareLastError = "Held orders exceed this app's safe $safeLimit-order cache. " +
-                        "No queue rows were replaced; bill older held orders or update the app."
-                    return@fetchAndCommitScoped
-                }
-                db.heldOrderDao().replace(
-                    orders.map {
-                        HeldOrderCacheEntity(
-                            id = it.id,
-                            invoiceNo = it.invoiceNo,
-                            type = it.type,
-                            sourceLabel = it.sourceLabel,
-                            totalMinor = it.totalMinor,
-                            paidMinor = it.paidMinor,
-                            itemsCount = it.itemsCount,
-                            customerName = it.customerName,
-                            createdAt = it.createdAt,
-                            heldAt = it.heldAt,
-                            checkoutVersion = it.checkoutVersion,
-                        )
-                    },
-                )
-            },
-        )
+        val lease = cacheIsolation.currentLease() ?: return
+        val dao = db.heldOrderDao()
+        val before = dao.allForAlarms().associateBy { it.id }
+        val snapshot = readHeldOrderPages { cursor ->
+            check(cacheIsolation.currentLease() == lease) { "POS workspace changed during refresh." }
+            val response = ApiClient.api.heldOrderPage(HELD_ORDER_PAGE_SIZE, cursor)
+            if (!response.isSuccessful) throw retrofit2.HttpException(response)
+            HeldOrderPage(
+                rows = requireNotNull(response.body()) { "Missing held order response." },
+                supportsPaging = response.headers()["X-Held-Orders-Page"] == "1",
+                next = response.headers()["X-Next-Held-Order-Cursor"],
+            )
+        }
+        val committed = cacheIsolation.commitIfCurrent(lease) {
+            dao.reconcileSnapshot(before, snapshot.rows, complete = snapshot.warning == null)
+        }
+        if (committed && snapshot.warning != null) throw IncompleteHeldOrderQueue(snapshot.warning)
     }
 
     /** Call only while the canonical orders-resource lock is already held. */

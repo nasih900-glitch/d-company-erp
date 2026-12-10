@@ -1,5 +1,9 @@
 package cloud.dcompany.erp.core.db
 
+import cloud.dcompany.erp.core.net.Order
+import cloud.dcompany.erp.core.net.OrderLine
+import cloud.dcompany.erp.core.sync.commitGamingPosDelivery
+import cloud.dcompany.erp.ui.screens.gaming.SessionPosResult
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -1424,6 +1428,36 @@ class GamingDaoRecoveryTest {
         )
 
         assertEquals(listOf("Disabled", "Enabled"), dao.observeStations().first().map { it.name })
+    }
+
+    @Test
+    fun retainedDeliverySurvivesBoardRefreshAndPublishesItsExactHeldBill() = runBlocking {
+        val sessionId = "session-send"
+        val order = Order(id = "bill", status = "held", type = "session", totalMinor = 15750,
+            openedAt = "2026-12-10T10:00:00Z", checkoutVersion = 4,
+            lines = listOf(OrderLine(name = "Game"), OrderLine(name = "Drink")))
+        val receipt = SessionPosResult(order.id, order.totalMinor, order)
+        dao.insertLocalSession(localRow("send", sessionId, GamingSessionState.SEND_PENDING))
+        assertEquals(1, dao.retainPendingPosReceipt("send", order.id, order.totalMinor))
+        dao.replaceSessionCache(listOf(serverRow(sessionId, "ended", 15000, order.id)))
+        val pending = dao.observeActiveLocalSessions().first().single()
+        assertEquals(GamingSessionState.SEND_PENDING, pending.state)
+        assertEquals(order.id, pending.orderId)
+        assertEquals(order.totalMinor, pending.amountMinor)
+        assertNull(db.heldOrderDao().orderForAlarm(order.id))
+
+        db.commitGamingPosDelivery("send", sessionId, receipt, null)
+        val payable = db.heldOrderDao().orderForAlarm(order.id)!!
+        assertEquals(order.totalMinor, payable.totalMinor)
+        assertEquals(2, payable.itemsCount)
+        assertEquals(order.openedAt, payable.createdAt)
+        assertEquals(GamingSessionState.SENT, dao.localSessionById("send")!!.state)
+        assertEquals(order.id, dao.sessionCacheById(sessionId)!!.orderId)
+
+        // The stale response arrives after local payment or a void removed the held bill.
+        db.heldOrderDao().deleteById(order.id)
+        db.commitGamingPosDelivery("send", sessionId, receipt, payable)
+        assertNull(db.heldOrderDao().orderForAlarm(order.id))
     }
 
     @Test

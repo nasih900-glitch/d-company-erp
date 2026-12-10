@@ -426,10 +426,26 @@ async def test_accepted_premium_extension_replays_after_retirement_and_settles_o
     assert stopped.status_code == 200, stopped.text
     assert stopped.json()["amount_minor"] == 22_000
     sent = await client.post(
-        f"/api/v1/gaming/sessions/{gaming_session.id}/send-to-pos",
+        f"/api/v1/gaming/sessions/{gaming_session.id}/send-to-pos?include_order=true",
         headers=_headers(seed_owner, token, key=f"historical-premium-pos:{uuid4()}"),
     )
     assert sent.status_code == 201, sent.text
+    detail = sent.json()["order"]
+    assert (detail["id"], detail["status"], detail["total_minor"]) == (sent.json()["order_id"], "held", 22_000)
+    assert detail["lines"] and detail["terminal_id"] == str(seed_owner["terminal"].id)
+    order_url = f"/api/v1/pos/orders/{sent.json()['order_id']}"
+    held_read = await client.get(order_url, headers=_headers(seed_owner, token))
+    assert held_read.status_code == 200, held_read.text
+    assert detail["checkout_version"] == held_read.json()["checkout_version"] > 1
+    retried = await client.post(
+        f"/api/v1/gaming/sessions/{gaming_session.id}/send-to-pos?include_order=true",
+        headers=_headers(seed_owner, token, key=f"historical-premium-pos:{uuid4()}"),
+    )
+    assert retried.status_code == 201, retried.text
+    again = retried.json()
+    assert again["order_id"] == sent.json()["order_id"] and again["amount_minor"] == 22_000
+    for key, value in detail.items():
+        assert again["order"][key] == value, (key, value, again["order"][key])
     _claim, payment = await _claim_and_pay(
         client,
         seed_owner,
@@ -439,6 +455,17 @@ async def test_accepted_premium_extension_replays_after_retirement_and_settles_o
         amount_minor=22_000,
     )
     assert payment["amount_minor"] == 22_000
+    paid_replay = await client.post(
+        f"/api/v1/gaming/sessions/{gaming_session.id}/send-to-pos?include_order=true",
+        headers=_headers(seed_owner, token, key=f"historical-premium-pos:{uuid4()}"),
+    )
+    assert paid_replay.status_code == 201, paid_replay.text
+    final = paid_replay.json()["order"]
+    assert paid_replay.json()["order_id"] == final["id"] == detail["id"]
+    assert (final["status"], final["paid_minor"], final["due_minor"]) == ("paid", 22_000, 0)
+    paid_read = await client.get(order_url, headers=_headers(seed_owner, token))
+    assert paid_read.status_code == 200, paid_read.text
+    assert final["checkout_version"] == paid_read.json()["checkout_version"] > detail["checkout_version"]
 
 
 @pytest.mark.integration

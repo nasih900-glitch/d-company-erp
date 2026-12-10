@@ -28,8 +28,12 @@ RELEASE_VERSION = "3.1.79"
 RELEASE_BUILD = 86
 RELEASE_SCHEMA = "0105"
 CANDIDATE_SERVICES = ("postgres", "backend", "frontend", "caddy")
-RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 90: "3.1.84"}
+RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 90: "3.1.84", 91: "3.1.85"}
 BUILD86_REVISION = "88f6c94c10065206c7433bf42b90b84fe254ca1e"
+PREDECESSORS = {
+    90: (86, BUILD86_REVISION),
+    91: (90, "f450007ee42c2a109ff648b8e95ddf4e8b63b6cc"),
+}
 
 
 def fixed_sha(value, label, size=64):
@@ -43,9 +47,9 @@ def inputs(path: Path, revision: str, digest: str | None, *, build: int = RELEAS
         "schema_version", "candidate_revision", "tablet_installation_id", "owner_credential_file",
         "candidate_source_archive_sha256", "reviewed_prior_fleet", "reviewed_prior_fleet_sha256",
     }
-    if build == 90:
+    if build in PREDECESSORS:
         fields.add("predecessor_receipt_sha256")
-        fixed_sha(record["predecessor_receipt_sha256"], "accepted Build 86 receipt checksum")
+        fixed_sha(record["predecessor_receipt_sha256"], "accepted predecessor receipt checksum")
     else:
         fields.update(("reviewed_runtime", "reviewed_runtime_sha256"))
     READY["check_fields"](record, fields, "upgrade evidence")
@@ -53,7 +57,7 @@ def inputs(path: Path, revision: str, digest: str | None, *, build: int = RELEAS
     require(type(record["schema_version"]) is int and record["schema_version"] == 1
             and record["candidate_revision"] == revision, "upgrade evidence is for another source revision")
     require(READY["canonical_uuid"](record["tablet_installation_id"]), "invalid selected tablet")
-    paths = ("reviewed_prior_fleet", "owner_credential_file") if build == 90 else (
+    paths = ("reviewed_prior_fleet", "owner_credential_file") if build in PREDECESSORS else (
         "reviewed_runtime", "reviewed_prior_fleet", "owner_credential_file",
     )
     for key in paths:
@@ -358,18 +362,19 @@ def verify_storage(args) -> None:
 
 
 def successor_predecessor(args, record: dict) -> dict:
-    receipt, digest = read_deployment_receipt(args.repo_root, BUILD86_REVISION, RELEASE_BUILD)
+    predecessor_build, predecessor_revision = PREDECESSORS[args.build]
+    receipt, digest = read_deployment_receipt(args.repo_root, predecessor_revision, predecessor_build)
     require(digest == record["predecessor_receipt_sha256"] and receipt["project"] == args.project
-            and args.source_revision == BUILD86_REVISION
+            and args.source_revision == predecessor_revision
             and args.source_archive_sha256 == receipt["source_archive_sha256"],
-            "Build 90 requires the accepted Build 86 receipt, project and source archive")
+            f"Build {args.build} requires the accepted Build {predecessor_build} receipt, project and source archive")
     return receipt
 
 
-def verify_successor_capture(current: dict, record: dict, reviewed: dict) -> None:
+def verify_successor_capture(current: dict, record: dict, reviewed: dict, *, build: int = 90) -> None:
     require(current["image_ids"] == {**reviewed["candidate_images"],
                                      "redis": reviewed["retained_redis"]["redis"]["image_id"]},
-            "Build 86 running images differ from the accepted deployment")
+            "predecessor running images differ from the accepted deployment")
     quiescence = run_path(str(SCRIPTS / "verify-production-business-quiescence.py"))
     quiescence["verify_state"](current["business_quiescence"])
     fleet = current["fleet"]
@@ -378,15 +383,19 @@ def verify_successor_capture(current: dict, record: dict, reviewed: dict) -> Non
     READY["verify_fleet"](prior, RELEASE_SCHEMA)
     require(all(fleet[key] == prior[key] for key in READY["FLEET_OPAQUE"] | READY["FLEET_GUARD_HASHES"]),
             "reviewed historical queues or their write guard changed")
+    # A tablet may still run Build 86 after its server has offered Build 90.
+    tablet_build = current["current_tablet"]["version_code"]
+    admitted = {90: (86,), 91: (86, 90)}[build]
+    require(type(tablet_build) is int and tablet_build in admitted, "selected tablet version is outside the reviewed upgrade paths")
     READY["verify_tablet"](current["current_tablet"], record["tablet_installation_id"],
-                           READY["utc_timestamp"](current["captured_at"], "current evidence capture"), build=86)
+                           READY["utc_timestamp"](current["captured_at"], "current evidence capture"), build=tablet_build)
     require(all(row["installation_id"] != record["tablet_installation_id"] for row in fleet["nonzero_installations"]),
             "selected tablet appears in the opaque pending fleet")
 
 
 def observe(args, record: dict) -> dict:
     require(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", args.project), "invalid production Compose project")
-    is_successor = getattr(args, "build", RELEASE_BUILD) == 90
+    is_successor = getattr(args, "build", RELEASE_BUILD) in PREDECESSORS
     reviewed = successor_predecessor(args, record) if is_successor else checked_document(
         record["reviewed_runtime"], record["reviewed_runtime_sha256"],
     )
@@ -398,7 +407,7 @@ def observe(args, record: dict) -> dict:
                 "running Redis or its sealed start identity changed during upgrade")
     if is_successor:
         require(retained == reviewed["retained_redis"] and receipt_hashes == reviewed["redis_receipt_sha256"],
-                "retained Redis differs from the accepted Build 86 deployment")
+                "retained Redis differs from the accepted predecessor deployment")
         READY["verify_redis"](redis, retained["redis"]["image_id"], retained["redis"]["acl_sha256"], *redis_records)
     if args.phase == "redis-only":
         require(args.baseline is not None and receipt_hashes == reviewed["redis_receipt_sha256"],
@@ -441,7 +450,7 @@ def observe(args, record: dict) -> dict:
         "current_tablet": tablet_after, "redis": redis,
     }
     if is_successor:
-        verify_successor_capture(current, record, reviewed)
+        verify_successor_capture(current, record, reviewed, build=args.build)
     else:
         prior = checked_document(record["reviewed_prior_fleet"], record["reviewed_prior_fleet_sha256"])
         READY["verify_evidence"](current, prior, redis_records, reviewed, receipt_hashes,
@@ -483,7 +492,7 @@ def main():
             return
         require(args.manifest_sha256 is not None, "reviewed manifest digest is required")
         if args.phase == "deployment-receipt":
-            reviewed = successor_predecessor(args, record) if args.build == 90 else checked_document(
+            reviewed = successor_predecessor(args, record) if args.build in PREDECESSORS else checked_document(
                 record["reviewed_runtime"], record["reviewed_runtime_sha256"],
             )
             write_deployment_receipt(args, reviewed)
@@ -498,7 +507,7 @@ def main():
         print(json.dumps(observe(args, record), sort_keys=True))
     except (OSError, KeyError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
         reason = str(error) if type(error) is ValueError else "malformed, unavailable or ambiguous evidence"
-        release = "Build 90" if args.build == 90 else "Build 72"
+        release = f"Build {args.build}" if args.build in PREDECESSORS else "Build 72"
         parser.exit(1, f"{release} upgrade runtime refused: {reason}.\n")
 
 

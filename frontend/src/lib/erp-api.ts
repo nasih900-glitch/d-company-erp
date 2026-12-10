@@ -3246,7 +3246,51 @@ export interface ShiftRecoveryCandidateDTO {
   opening_client_installation_recorded: boolean;
 }
 
+const HELD_ORDERS_PAGE_SIZE = 500;
+
+export interface HeldOrdersResult {
+  rows: OrderListItemDTO[];
+  warning: string | null;
+}
+
+async function listHeldOrders(isCurrent: () => boolean): Promise<HeldOrdersResult> {
+  const rows = new Map<string, OrderListItemDTO>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  let warning: string | null = null;
+  while (isCurrent()) {
+    try {
+      const response = await api.get<OrderListItemDTO[]>('/pos/orders', {
+        params: { status: ['held'], limit: HELD_ORDERS_PAGE_SIZE, ...(cursor && { held_cursor: cursor }) },
+      });
+      if (!isCurrent()) break;
+      const page = response.data;
+      for (const row of page) rows.set(row.id, row);
+      if (response.headers?.['x-held-orders-page'] !== '1') {
+        if (cursor || page.length >= HELD_ORDERS_PAGE_SIZE) {
+          warning = 'The server returned a partial bill queue. Older verified bills are still shown. Refresh to check for more.';
+        }
+        break;
+      }
+      const next = response.headers?.['x-next-held-order-cursor'];
+      if (next == null) break;
+      if (typeof next !== 'string' || !next.trim() || !page.length || cursors.has(next)) {
+        warning = 'The server could not finish paging through incoming bills. Refresh the queue to try again.';
+        break;
+      }
+      cursors.add(next);
+      cursor = next;
+    } catch (error) {
+      if (!cursor) throw error;
+      warning = 'The remaining incoming bills could not be loaded. Refresh the queue to try again.';
+      break;
+    }
+  }
+  return { rows: [...rows.values()], warning };
+}
+
 export const orders = {
+  listHeld: listHeldOrders,
   list: (params?: {
     from_date?: string; to_date?: string; limit?: number;
     status?: Array<'open' | 'held' | 'paid' | 'void' | 'refunded'>; table_id?: string;

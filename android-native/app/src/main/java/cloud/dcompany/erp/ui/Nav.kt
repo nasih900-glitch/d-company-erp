@@ -192,7 +192,7 @@ enum class Destination(
     val description: String,
     val icon: ImageVector,
 ) {
-    Dashboard("Dashboard", "See today's operating overview", Icons.Filled.Analytics),
+    Dashboard("Dashboard", "See today's operating overview", Icons.Filled.Home),
     Pos("POS", "Take orders and payments", Icons.Filled.PointOfSale),
     Gaming("Gaming", "Manage stations and sessions", Icons.Filled.SportsEsports),
     Tables("Tables", "Open and manage table orders", Icons.Filled.TableRestaurant),
@@ -411,8 +411,9 @@ internal fun WorkspaceScaffold(
     WorkspaceViewport(backgroundState, current, edgeToEdgeReview) {
         // Every module shares the same header and navigation shell. Module state
         // is retained by the saveable-state holder while route changes are instant.
-        val showNavigationRail = usesExecutiveNavigationRail(maxWidth, maxHeight)
-        val compact = !showNavigationRail
+        val viewportWidth = maxWidth
+        val compact = !usesExecutiveNavigationRail(viewportWidth, maxHeight)
+        val showNavigationRail = !compact && reviewLayout?.state?.useBottomDock != true
         val contentPane: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier) {
                 WorkspaceHeader(
@@ -688,6 +689,7 @@ internal fun WorkspaceScaffold(
                     Column(Modifier.fillMaxSize()) {
                         contentPane(Modifier.weight(1f).fillMaxWidth())
                         ControlDeckBottomNavigation(
+                            availableWidth = viewportWidth,
                             destinations = destinations,
                             current = current,
                             onSelect = navigateAuthorized,
@@ -1105,9 +1107,10 @@ private fun ExecutiveRailItem(
     }
 }
 
-/** The four daily workflows stay one tap away; all permitted modules remain in More. */
+/** Give Home a dock tab when the daily workflow labels fit at the current font size. */
 @Composable
 private fun ControlDeckBottomNavigation(
+    availableWidth: Dp,
     destinations: List<Destination>,
     current: Destination,
     onSelect: (Destination) -> Unit,
@@ -1123,7 +1126,9 @@ private fun ControlDeckBottomNavigation(
         68.dp,
         22.dp + 2.dp + scaledLabelLineHeight + 16.dp + 8.dp,
     )
-    val primary = listOf(
+    val includeHome = availableWidth >= 540.dp * density.fontScale.coerceAtLeast(1f)
+    val primary = listOfNotNull(
+        Destination.Dashboard.takeIf { includeHome },
         Destination.Gaming,
         Destination.Pos,
         Destination.Shift,
@@ -1180,7 +1185,7 @@ private fun ControlDeckBottomNavigation(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    destination.label,
+                    executiveRailVisibleLabel(destination),
                     color = if (selected) selectedContent else normalContent,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,

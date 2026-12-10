@@ -203,7 +203,7 @@ def verify_adopted_start_work(origin: dict, shift: dict, close_key: object) -> N
 
 def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime, *, build: int = 71) -> None:
     fence = tablet.get("close_fence")
-    has_origin = build == 86 and isinstance(fence, dict) and "start_work_origin" in fence
+    has_origin = build in (86, 90) and isinstance(fence, dict) and "start_work_origin" in fence
     check_fields(fence, {"schema_version", "latest_shift_count", "later_shift_count", "normal_close_count",
                          "recovery_close_count", "shift", "normal_close"} | ({"start_work_origin"} if has_origin else set()),
                  "tablet close fence")
@@ -257,7 +257,7 @@ def verify_tablet_close(tablet: dict, synced: datetime, observed: datetime, *, b
 
 
 def verify_tablet(tablet: dict, installation_id: str, captured_at: datetime, *, build: int = 71) -> None:
-    version = {71: "3.1.64", 86: "3.1.79"}[build]
+    version = {71: "3.1.64", 86: "3.1.79", 90: "3.1.84"}[build]
     extended = isinstance(tablet, dict) and set(tablet) == TABLET_REPORT_FIELDS | TABLET_CLOSE_FIELDS
     check_fields(tablet, TABLET_REPORT_FIELDS | TABLET_CLOSE_FIELDS if extended else TABLET_REPORT_FIELDS, "current tablet")
     require(

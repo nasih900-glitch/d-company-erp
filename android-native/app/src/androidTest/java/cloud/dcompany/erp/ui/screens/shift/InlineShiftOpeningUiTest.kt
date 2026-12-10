@@ -1,5 +1,8 @@
 package cloud.dcompany.erp.ui.screens.shift
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -67,6 +70,25 @@ class InlineShiftOpeningUiTest {
         compose.onAllNodesWithText("Open shift confirmed", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Return to work").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(true, returned) }
+    }
+
+    @Test fun homeShiftCardLeavesTheTopVisibleAndOpensShiftOnlyOnTap() {
+        lateinit var scroll: ScrollState
+        var reviews = 0
+        compose.setContent {
+            DCompanyTheme {
+                scroll = rememberScrollState()
+                Column(Modifier.width(400.dp).height(280.dp).verticalScroll(scroll)) {
+                    Spacer(Modifier.height(512.dp))
+                    InlineShiftOpeningContent(ShiftUiState(currentShiftLoaded = true), ShiftAccess(),
+                        onOpen = { error("Opening was not requested") }, onSync = {}, onReturn = { reviews++ },
+                        fromStaffHome = true)
+                }
+            }
+        }
+        compose.runOnIdle { assertEquals(0, scroll.value) }
+        compose.onNodeWithText("Review shift").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, reviews) }
     }
 
     @Test fun unresolvedScopeAndMissingPermissionNeverExposeFinancialAction() {

@@ -502,6 +502,7 @@ private data class HeldQueueSnapshot(
     val nowMillis: Long,
     val focusedOrderId: String?,
     val bannerMute: HeldBannerMute,
+    val refreshError: String?,
 )
 
 private data class HeldBannerMute(
@@ -653,6 +654,7 @@ data class PosUiState(
      * make staff ask the customer to pay again.
      */
     val heldOrders: List<HeldOrderCacheEntity> = emptyList(),
+    val heldQueueRefreshError: String? = null,
     /** Exact authoritative heldAt+15m queue; never derived from cache arrival time. */
     val overdueHeldOrderIds: List<String> = emptyList(),
     val showOverdueBanner: Boolean = false,
@@ -876,7 +878,11 @@ class PosViewModel : ViewModel() {
         },
         combine(
             db.syncMetaDao().observe("menu"),
-            heldOrderRows,
+            combine(
+                heldOrderRows,
+                app.sync.resourceRefreshErrors.map { it["orders"] }.distinctUntilChanged(),
+                ::Pair,
+            ),
             confirmedHeldOrderIds,
             db.heldOrderDao().observeUnresolvedPayments(),
             combine(
@@ -884,9 +890,10 @@ class PosViewModel : ViewModel() {
                 loyaltyProgramCache,
                 ::Pair,
             ),
-        ) { meta, orders, confirmedIds, unresolvedPayments, alarmAndProgram ->
+        ) { meta, heldRows, confirmedIds, unresolvedPayments, alarmAndProgram ->
             Triple(meta, HeldQueueSnapshot(
-                orders = orders,
+                orders = heldRows.first,
+                refreshError = heldRows.second,
                 confirmedTargetIds = confirmedIds,
                 unresolvedPayments = unresolvedPayments,
                 nowMillis = alarmAndProgram.first.first,
@@ -1049,6 +1056,7 @@ class PosViewModel : ViewModel() {
             menuEmpty = operationalItems.isEmpty(),
             everSynced = meta != null,
             heldOrders = visibleHeldOrders,
+            heldQueueRefreshError = heldQueue.refreshError,
             overdueHeldOrderIds = overdueIds,
             showOverdueBanner = shouldShowOverdueHeldOrderBanner(
                 overdueOrderIds = overdueIds,
@@ -1261,15 +1269,21 @@ class PosViewModel : ViewModel() {
                         subject = "the POS menu",
                     ).message
             }
-            app.sync.refresh("orders")
             app.sync.refresh("receipts")
         }
+    }
+
+    // The Activity retains this ViewModel when navigating from POS to Gaming.
+    // Re-entering the register must re-read held bills even after a missed realtime event.
+    suspend fun refreshRegisterOnEntry() {
+        app.sync.refresh("orders")
     }
 
     fun refresh() {
         refreshEligibleRewards()
         app.sync.requestSync()
         operations.launch(viewModelScope, onRejected = { notice.value = "Resolve the original till handover before continuing this bill. Saved work is retained." }) {
+            app.sync.refresh("orders")
             app.sync.refresh("menu")
             if (db.syncMetaDao().observe("menu").first() == null) {
                 notice.value = app.sync.lastError.value
@@ -1279,7 +1293,6 @@ class PosViewModel : ViewModel() {
                         subject = "the POS menu",
                     ).message
             }
-            app.sync.refresh("orders")
             app.sync.refresh("receipts")
         }
     }

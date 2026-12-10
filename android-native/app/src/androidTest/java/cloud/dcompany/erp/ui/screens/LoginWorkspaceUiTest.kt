@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -42,6 +44,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -85,6 +88,25 @@ class LoginWorkspaceUiTest {
         compose.runOnIdle {
             assertEquals(listOf("synthetic@example.test" to " exact secret "), submitted)
         }
+    }
+
+    @Test
+    fun returningToSharedTabletClearsAndHidesThePreviousPassword() {
+        compose.setContent { LoginTestTheme(AppearancePreference.Day) {
+            LoginWorkspace(false, null, { _, _ -> }, AppearancePreference.Day, {}, onRecover = {})
+        } }
+        compose.onNodeWithTag("login-email").performTextReplacement("staff@example.test")
+        compose.onNodeWithTag("login-password").performTextReplacement("synthetic-password")
+        compose.onNodeWithTag("login-password-visibility").performClick()
+        compose.onNodeWithContentDescription("Hide password").assertExists()
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithTag("login-password").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
+        )
+        compose.onNodeWithContentDescription("Show password").assertExists()
+        compose.onNodeWithTag("login-submit").assertIsNotEnabled()
     }
 
     @Test

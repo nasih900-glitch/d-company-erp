@@ -248,7 +248,8 @@ CODE30_4_BUILD86_BASE = "88f6c94c10065206c7433bf42b90b84fe254ca1e"
 CODE30_4_BUILD88_BASE = "636b4052b1bc098b6908ad365a4d3510bc8b23a4"
 CODE30_4_BUILD89_BASE = "4060ad9c72db9f1e05859031173a1fead85577f2"
 CODE30_4_BUILD90_BASE = "87aad9c2e67bbf9e04d32291229d3d33d571444e"
-CURRENT_CODE30_4_BUILD = 90
+CODE30_4_BUILD90_PATCH_BASE = "f450007ee42c2a109ff648b8e95ddf4e8b63b6cc"
+CURRENT_CODE30_4_BUILD = 91
 CODE30_4_BUILD80_BASE = "66317203a6db380962824393293e21d4d59ed6a1"
 CODE30_4_BUILD79_BASE = "9cecce5b035d0341ad390d9818a9f8162edce2d6"
 CODE30_4_BUILD78_BASE = "91fd778cb56c1867eaca2eb6a4713607c92e36c8"
@@ -4171,6 +4172,96 @@ REVIEWED_CODE30_4_BUILD90_PATCH_SHA256 = {
     'tests/verify_production_installer_lock_metadata.py': '87940f6232ffe26d4501fa23603ea5af7ba5d688dec388a10555568d508aa5eb',
 }
 
+REVIEWED_CODE30_4_BUILD91_SHA256 = {
+    '.env.production.example': 'eff73bed84d5502541d2501b9d14419eafcf4068ad18de116973d77e29df1aa0',
+    'PROJECT_STATE.md': '8291717ccb8e79da29dd4a9cddb55083d7fc7a89443dc246ab0c8721fb22f039',
+    'README.md': '265567eaf609e34f4c9b8d15f8c96b16b34cfa816dd207be94e05769adb5cac6',
+    'android-native/app/build.gradle.kts': '9bf113cc95de01debcb17b78a9f0135bcd6105f1b2026dac2ad960ac215254bb',
+    'android-native/app/src/androidTest/AndroidManifest.xml': '838b82a14d59c487b6c449138302259ac6a0d108a128e10343398f6a214c0b4b',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/core/db/GamingDaoRecoveryTest.kt': 'd9bbe6cd35c34aa8f24d33dedaaa3f5292d8a1d42020de2567a0b584afdc5664',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/core/db/HeldOrderDaoRecoveryTest.kt': 'aea226a6873b703b620b4cb6030e636bb593ff0f62aea7ad68af3e1ddfe00db1',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/TillTakeoverBlockerUiTest.kt': '28fbb17f07309b780582b6859b256b2f270ffb4a35e7f8efa9fe38f28bcc28c9',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/WorkspaceScaffoldUiTest.kt': '8b42de6ef3dce9f4bdf9fbb8ecf3cd72ff6123c0723619c480b5722a58e1e6d1',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/ExecutiveEntryPresentationUiTest.kt': '49454596e84e0bff7b6e7f382b1d267b88dbda91d559b8c78441725d9c93f124',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/LoginWorkspaceUiTest.kt': 'a1c883a9297d5a848f88264f4baa60db11abd35049ce388ab7efd658b27c1efe',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosBillQueueUiTest.kt': '3c907d08cd2f2201f485c3de2105f2c00c2062a9c59f4957efa1779461c2f935',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosEmptyCatalogueUiTest.kt': '312ada73ebe6c1b597668686970bb672a6ad440c5236946dbfeb0242ff83e2e7',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingStationFloorUiTest.kt': '53c5b8b01f7749b33c96a48f3a6c37dc898e67f190e3ad97749a80f4f2580c29',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/shift/InlineShiftOpeningUiTest.kt': '9b78243e4e74acedc59cfd8383f335cb7e6522bb62a1d2ae2ecbc66e8070a9a0',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/theme/WorkspaceBackgroundFixtureProvider.java': 'cf6915ee69fdcf17f3bd9ac1f15b142138d0531c7af0585aea908a6dc17b7ed5',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/theme/WorkspaceBackgroundFixtureProvider.kt': 'ca3cbe850395e0aa1cd1392c21c4fdd5a178ab6fc219129a38b71d7c1bcedae5',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/theme/WorkspaceBackgroundUiTest.kt': '46330d70199621912008dd2e18fe2a7907ae0441db3fa38c01e88f66ffdc48cd',
+    'android-native/app/src/debug/AndroidManifest.xml': 'f50236b7822000e6aee07809d6fb63c9f48e94653d18dbe1ea2abdd5a2bcecda',
+    'android-native/app/src/main/java/cloud/dcompany/erp/MainActivity.kt': 'dd3bf90530810796c7d849cd6f00e96fe44a6e5c925140da197ccd61d9d0d55a',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/db/GamingDao.kt': '6a0f9e46d74d88ef5254535c953aafd668947385e1354812dafbfbf1c3f5f429',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/db/HeldOrderDao.kt': '2b0318d0c4a4c19db94d343dacd35493c93c7bf969588faa9d249a75b95a7a95',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/handover/TillPreparationTrace.kt': '25acd765eaed3da8a3e410c9323178b53b4102c5914dd8724bc115f49bba1da5',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/net/ErpApi.kt': 'd97690d1ee0e7bf9a8a9c2ec13e8f5564b9fa621d7c2ad8d4492fafdf86d7c99',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/net/Models.kt': '41bbb4cc6e8d37b691a168efb3badcf738e628af86c4fbd40d256cb8e03d35d3',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/sync/GamingPosDelivery.kt': '1637eec91094a96982b5a3ec625baa7e911e604401e739f7ee1c1699bff703e6',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/sync/HeldOrderQueueRefresh.kt': '2f0d7fc474596e7b3c45e7a31239f135b561e333ea49059c81d0c57b053323e8',
+    'android-native/app/src/main/java/cloud/dcompany/erp/core/sync/SyncEngine.kt': 'f5c7b84680f951ccdad916e0af85f335726b5c410496c3820a1de15a062181f9',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/Nav.kt': '85ada80311232e0a3cdbb38ae3a1ea8c5a74242bd1be1883c672fe54129a22f1',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/ReviewLayoutController.kt': 'b600f2f6225f95a90c45fadf0db64bebef361a0064c643477dbed2099ad46227',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/TillTakeoverUi.kt': '74f71cc92ad46b5ee7c17acfa5f08a431fd3995ec308ac56fcd4869989dbd401',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/WorkspaceLayoutSettings.kt': '34fdff8a8717dec1e38ef8de1f50a1df3ef9ee665dbee617a6f555bef926f334',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/LoginScreen.kt': '7a34cb523eb86b938f2d1c9d4c979402fdbdc0fd1eddbe55a86046045d07680a',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/PosScreen.kt': '52538528d052e92dccadc9ae18f3e49e9b30a21a1353057e0ca99567b27c50d6',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/PosViewModel.kt': '846b86f05d4633cece11bfb4619405eeb5191b627563c9bc3f6b328484cc7bbc',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingApi.kt': '5f7a04326ade8c375e1faf232816bcfd462d4d57ac6074c15f7815a1a82fc07c',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingDurationDial.kt': 'cb102d4badb3de4890c00b98fddb3aa3fff1bb2bc74b676470f5637f325c117d',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingScreen.kt': 'cc34334f3e32213d49ec14b3229505650ebfe627865ad4b1bd76d70a77c3ed4c',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingStationFloor.kt': '4f5d6dd301238209655712f911ebe4ab55eccfe898b9b3ddcd510e9e8106c77e',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingViewModel.kt': '195e7cbae751290b0ca1a45a86e7a9251221faaf32185aabcb97ba1b05a419ab',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomeScreen.kt': 'bf45a1fd948b06a6d1bb3f262e501c72d59947aa3002098494ddc88c63c8788a',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/shift/InlineShiftOpeningWorkspace.kt': '20445991725125ca3cfb014a2e5729ce74fbbc42d92f54cef38e5704f16b9bb4',
+    'android-native/app/src/test/java/cloud/dcompany/erp/AndroidReleaseIdentityTest.kt': '5e5d55e7198ea4d06396754feeefad7db09b67be96a6a6dd4f000e7c624553f5',
+    'android-native/app/src/test/java/cloud/dcompany/erp/core/handover/TillPreparationBlockerTest.kt': 'f69fa5a1cdd9debbe618994dffcd54693c9437070f258264d149122a8b8a8796',
+    'android-native/app/src/test/java/cloud/dcompany/erp/core/sync/GamingPosDeliveryTest.kt': 'fdfe7a48546f97c5c9d377ad6107e57388853227ce52394d2dd3488c0692170a',
+    'android-native/app/src/test/java/cloud/dcompany/erp/core/sync/HeldOrderQueueRefreshTest.kt': '3b857ff91b471ed56c51e06ba668a84931a5891920673c5878a8f8edce6ff6aa',
+    'android-native/app/src/test/java/cloud/dcompany/erp/ui/WorkspaceLayoutControllerTest.kt': 'c6bf06987c2befe7f2ac223d05fec957ecafdf284a7d532d4771dd41bb9f68f5',
+    'android-native/app/src/test/java/cloud/dcompany/erp/ui/screens/home/StaffHomeTillPolicyTest.kt': 'a15c7fef13c63e091a9ffaf8cdee56ce01b48f6854cb0f29f5159267e277ea98',
+    'backend/app/__init__.py': 'ffcff676ed62b74f2b7c7f20d122fdc95258771269eec67ba96896581ef63da8',
+    'backend/app/api/v1/gaming/router.py': '5495067e46afc2fa6b5af754c97f3af8ea416619b0bab9f2d8cf8ad5927decb1',
+    'backend/app/api/v1/pos/router.py': 'a8afce2b32db8e9d3a99b31f3830a5b8d05eaf174d0536d5821ffeedb455a04c',
+    'backend/app/main.py': '29155ef1174159953799bfc590d1ff82361d1cce62918b9284e721c84fe7fabe',
+    'backend/app/services/realtime.py': '90e876265ecca693ba052db6596a06529ea0add35f1b447d01773b3ec556bf34',
+    'backend/pyproject.toml': 'a8a527f526958e58ae96795e9da8657990f3edc601150ac3a010b87e9f220459',
+    'backend/tests/integration/test_gaming_tariff_pos_e2e.py': 'c789bf31b974dbe60f7338f154350fb436cf3c68a699efd1fe192ecd67a976df',
+    'backend/tests/integration/test_held_queue_paging.py': '13938d24ddfd61028c22192cc0417209e301d71423a26b548c18068b8d864235',
+    'backend/tests/unit/test_realtime_resource_map.py': '05e8589e160c9f25862b86f50140c1272520dfc361627c7cc37536fcfe710865',
+    'backend/tests/unit/test_release_contracts.py': '1e7149a3efd95b5dabe37ca9fbe2bf962b8da2d57f2a252e57e037665d63000d',
+    'backend/tests/unit/test_remote_assistance_contract.py': 'efebea2668bc56675df8ad785c29511a20328e2741bf364aa814f963063e6872',
+    'docker-compose.prod.yml': '26646e20eee2df19b576373cce8d615a0102ec117a13342c5ddc213c3149d6ee',
+    'docs/ANDROID_OFFER_PREFLIGHT.md': 'be2b6730d0c00454df924980e95a49ec4e0230fa3c34682b732b61592b479bee',
+    'docs/V3_1_85_RELEASE_CANDIDATE.md': '9a242cab8da49cc83035d819ac6eaccd03ce26868d6fad52dbf37cd711c22a6a',
+    'frontend/.env.example': '9a8dbb75eee961eeede620a0b10fe04a04a37192e0649f76a2b40d5216d06a8c',
+    'frontend/package-lock.json': 'e43ec0047f0d438f75ed4821c553fae3bf66f87f221026962ea414ae5b2b69d2',
+    'frontend/package.json': '5527ad16e6646e3242b8be65315289db0909efb9c00fd2db89983f257c51132b',
+    'frontend/src/lib/erp-api-held-orders.test.ts': 'f3a5efd25d5ea4f5c15f41d71785fd4fc016fcd4c2aeb2531f37987becd94fa1',
+    'frontend/src/lib/erp-api.ts': '35e9a0089a5cb3ad86c9a0fdf23914eafbabbaca13735c8ddb0c2a0f50d080f9',
+    'frontend/src/modules/pos/LivePOSScreen.tsx': '8b7f5b64afc2110123e1b5efc1aada4286bcf39ad1b99005e908dc85af073c75',
+    'frontend/src/modules/pos/PosPermissions.test.tsx': 'ce535c9c7fac8d40674a993443fdcd6d96b0523a6018216db6c6179335daafc7',
+    'frontend/src/modules/pos/incoming-gaming-bill.test.ts': '808da1b70aa626e071d8a5ae6c8c6af5f56a98ebeccf35ef80781029824ff668',
+    'frontend/src/modules/pos/incoming-gaming-bill.ts': 'f67921042e52a5e0905ddc6ca5eeeecee2a345b4e39407742c3aecb3e3880200',
+    'infra/docker/verify-backend-runtime-profile.py': '5a285c07987ff10b30685ac237daaa8c45463f5d30847b847c2e913d9093b210',
+    'infra/scripts/install-on-vm.sh': 'c0db6e1f49fb8f45770e52789d963f51cc714847a15fa05a97e3538209beff3d',
+    'infra/scripts/verify-build72-readiness.py': '56d753160f068772091e0ab75adfbc524abd07911e45258fb5fecc8d758fb4be',
+    'infra/scripts/verify-build72-transition.py': 'ef9cd96122b2d2f6c8ed4c48829f78b1ca1c515cfc05f3c24287bdc7f41c66e1',
+    'infra/scripts/verify-build72-upgrade-runtime.py': 'dafd978f77b99edfd15fb28888184218015cceef7b266052f052c86fd0ea71c4',
+    'infra/scripts/verify-production-runtime-images.sh': '364e6c2730cea82a756f339549385040d7cb84aac70e5d521748dbdb6116a5eb',
+    'ops/stage_android_release.py': 'bdd3e2ef017b0707549be49d025485f517ad45195112f8cbcd42b6a04ab3fe08',
+    'scripts/run_offer_preflight.py': '6b819dbada9e90395e95787163e1507f0fce8ab0f7dd02fc2797c73978a7aa2f',
+    'tests/test_android_release_staging.py': '3e278a5ea9066555ab2c7d9303efe13e9f2a5f1fc9ba2ae010ae11d5e446a37d',
+    'tests/test_backend_runtime_profile.py': '6b3f6f8f0de6f660821e779516f98c512f73c95ac61629b4bba4c4bd880ed545',
+    'tests/test_build72_readiness.py': '012db9f1622b28141bb22b14396ddd7550352c3bfea51a3a5432641fcb5c668b',
+    'tests/test_code26_physical_audit_lane.py': '201d4b83a082cbb9683b3a4516e9766b73952b765ae6936f9e75a2abdfa0c6fe',
+    'tests/test_offer_preflight.py': '0d438a1caaea8ca17b010f69a8dc3da1bbbd03922703cfc003d21e82e6447e16',
+    'tests/test_unreviewed_build72_hold.py': 'b8113389a67e8a4990d3743c8307cdb162045c539077c04ad1321af6441938f9',
+    'tests/test_verified_pip_bootstrap.py': 'f1aed359ff2448868fc4764f3fad998dfbae7e9a5efe30be465d9c9a6545bd01',
+    'tests/verify_production_installer_lock_metadata.py': '1e38b05126fba7f6051671662619d1ec2e31630084f3f2ba9c88bdad80cac54f',
+}
+
 REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(
     path
     for path in (
@@ -4226,12 +4317,15 @@ REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(
         | REVIEWED_CODE30_4_BUILD89_SHA256
         | REVIEWED_CODE30_4_BUILD90_SHA256
         | REVIEWED_CODE30_4_BUILD90_PATCH_SHA256
+        | REVIEWED_CODE30_4_BUILD91_SHA256
     )
     if path.startswith(("backend/app/", "frontend/src/", "android-native/app/src/main/"))
 )
 
 
 def _current_code30_4_sha256(path: str, fallback: str | None = None) -> str | None:
+    if path in REVIEWED_CODE30_4_BUILD91_SHA256:
+        return REVIEWED_CODE30_4_BUILD91_SHA256[path]
     if path in REVIEWED_CODE30_4_BUILD90_PATCH_SHA256:
         return REVIEWED_CODE30_4_BUILD90_PATCH_SHA256[path]
     if path in REVIEWED_CODE30_4_BUILD90_SHA256:
@@ -4462,6 +4556,7 @@ def _normalise_release_identity(path: str, text: str) -> str:
         ("3.1.82", "3.1.14"),
         ("3.1.83", "3.1.14"),
         ("3.1.84", "3.1.14"),
+        ("3.1.85", "3.1.14"),
         ("3.1.75", "3.1.14"),
         ("3.1.74", "3.1.14"),
         ("3.1.73", "3.1.14"),
@@ -4581,10 +4676,10 @@ def _normalise_release_identity(path: str, text: str) -> str:
     ):
         normalised = normalised.replace(current, baseline)
     normalised = re.sub(
-        r"version_code\s*=\s*(?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|88|89|90)\b", "version_code=25", normalised
+        r"version_code\s*=\s*(?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|88|89|90|91)\b", "version_code=25", normalised
     )
     normalised = re.sub(
-        r"assertEquals\((?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|88|89|90),\s*BuildConfig\.VERSION_CODE\)",
+        r"assertEquals\((?:26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|88|89|90|91),\s*BuildConfig\.VERSION_CODE\)",
         "assertEquals(25, BuildConfig.VERSION_CODE)",
         normalised,
     )
@@ -4898,7 +4993,11 @@ def _code30_4_build90_delta_paths(root: Path) -> set[str]:
 
 
 def _code30_4_build90_patch_delta_paths(root: Path) -> set[str]:
-    changed = set(_git(root, "diff", "--no-renames", "--name-only", CODE30_4_BUILD90_BASE).splitlines())
+    return set(_git(root, "diff", "--no-renames", "--name-only", CODE30_4_BUILD90_BASE, CODE30_4_BUILD90_PATCH_BASE).splitlines())
+
+
+def _code30_4_build91_delta_paths(root: Path) -> set[str]:
+    changed = set(_git(root, "diff", "--no-renames", "--name-only", CODE30_4_BUILD90_PATCH_BASE).splitlines())
     changed.update(_git(root, "ls-files", "--others", "--exclude-standard").splitlines())
     return {path for path in changed if path}
 
@@ -5549,14 +5648,32 @@ def _verify_code30_4_exact_delta(root: Path, errors: list[str]) -> None:
         if hashlib.sha256(frozen_bytes).hexdigest() != expected_sha256:
             errors.append(f"Code30.4 build-90 file differs from reviewed bytes: {path}")
 
-    build_label = f"Code30.4 build-{CURRENT_CODE30_4_BUILD}"
     if set(REVIEWED_CODE30_4_BUILD90_PATCH_SHA256) & set(CODE30_4_FREEZE_CONTROL_PATHS):
+        errors.append("Code30.4 build-90 patch product overlay overlaps freeze controls")
+    expected_build90_paths = set(REVIEWED_CODE30_4_BUILD90_PATCH_SHA256) | set(CODE30_4_FREEZE_CONTROL_PATHS)
+    actual_build90_paths = _code30_4_build90_patch_delta_paths(root)
+    for path in sorted(expected_build90_paths - actual_build90_paths):
+        errors.append(f"reviewed Code30.4 build-90 patch delta path disappeared: {path}")
+    for path in sorted(actual_build90_paths - expected_build90_paths):
+        errors.append(f"unreviewed path entered the Code30.4 build-90 patch delta: {path}")
+
+    for path, expected_sha256 in REVIEWED_CODE30_4_BUILD90_PATCH_SHA256.items():
+        try:
+            frozen_bytes = _git_bytes(root, "show", f"{CODE30_4_BUILD90_PATCH_BASE}:{path}")
+        except subprocess.CalledProcessError:
+            errors.append(f"Code30.4 build-90 patch file absent from immutable base: {path}")
+            continue
+        if hashlib.sha256(frozen_bytes).hexdigest() != expected_sha256:
+            errors.append(f"Code30.4 build-90 patch file differs from reviewed bytes: {path}")
+
+    build_label = f"Code30.4 build-{CURRENT_CODE30_4_BUILD}"
+    if set(REVIEWED_CODE30_4_BUILD91_SHA256) & set(CODE30_4_FREEZE_CONTROL_PATHS):
         errors.append(f"{build_label} product overlay overlaps freeze controls")
-    expected_patch_paths = set(REVIEWED_CODE30_4_BUILD90_PATCH_SHA256) | set(CODE30_4_FREEZE_CONTROL_PATHS)
-    actual_patch_paths = _code30_4_build90_patch_delta_paths(root)
-    for path in sorted(expected_patch_paths - actual_patch_paths):
+    expected_candidate_paths = set(REVIEWED_CODE30_4_BUILD91_SHA256) | set(CODE30_4_FREEZE_CONTROL_PATHS)
+    actual_candidate_paths = _code30_4_build91_delta_paths(root)
+    for path in sorted(expected_candidate_paths - actual_candidate_paths):
         errors.append(f"reviewed {build_label} delta path disappeared: {path}")
-    for path in sorted(actual_patch_paths - expected_patch_paths):
+    for path in sorted(actual_candidate_paths - expected_candidate_paths):
         errors.append(f"unreviewed path entered the {build_label} delta: {path}")
 
     if (set(REVIEWED_CODE30_4_BUILD81_SHA256) | (set(REVIEWED_CODE30_4_BUILD82_SHA256) | (set(REVIEWED_CODE30_4_BUILD83_SHA256) | (set(REVIEWED_CODE30_4_BUILD84_SHA256) | (set(REVIEWED_CODE30_4_BUILD85_SHA256) | set(REVIEWED_CODE30_4_BUILD86_SHA256)))))) & set(CODE30_4_FREEZE_CONTROL_PATHS):
@@ -5913,6 +6030,7 @@ def _verify_code30_4_exact_delta(root: Path, errors: list[str]) -> None:
         | REVIEWED_CODE30_4_BUILD89_SHA256
         | REVIEWED_CODE30_4_BUILD90_SHA256
         | REVIEWED_CODE30_4_BUILD90_PATCH_SHA256
+        | REVIEWED_CODE30_4_BUILD91_SHA256
     )
     for path, expected_sha256 in current_hashes.items():
         # These files define the freeze itself and cannot carry a current-tree
@@ -6032,7 +6150,8 @@ def verify_repository(root: Path, baseline: str = CODE25_BASE) -> RegressionFree
             path, candidate_normalised
         )
         reviewed_test_sha256 = (
-            REVIEWED_CODE30_4_BUILD90_PATCH_SHA256.get(path)
+            REVIEWED_CODE30_4_BUILD91_SHA256.get(path)
+            or REVIEWED_CODE30_4_BUILD90_PATCH_SHA256.get(path)
             or REVIEWED_CODE30_4_BUILD90_SHA256.get(path)
             or REVIEWED_CODE30_4_BUILD89_SHA256.get(path)
             or REVIEWED_CODE30_4_BUILD88_SHA256.get(path) or REVIEWED_CODE30_4_BUILD86_SHA256.get(path) or REVIEWED_CODE30_4_BUILD85_SHA256.get(path) or REVIEWED_CODE30_4_BUILD84_SHA256.get(path) or REVIEWED_CODE30_4_BUILD83_SHA256.get(path) or REVIEWED_CODE30_4_BUILD82_SHA256.get(path) or REVIEWED_CODE30_4_BUILD81_SHA256.get(path) or REVIEWED_CODE30_4_BUILD80_SHA256.get(path) or REVIEWED_CODE30_4_BUILD79_SHA256.get(path) or REVIEWED_CODE30_4_BUILD78_SHA256.get(path) or REVIEWED_CODE30_4_BUILD77_SHA256.get(path) or REVIEWED_CODE30_4_BUILD76_SHA256.get(path) or REVIEWED_CODE30_4_BUILD75_SHA256.get(path) or REVIEWED_CODE30_4_BUILD74_SHA256.get(path)

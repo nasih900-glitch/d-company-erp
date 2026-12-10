@@ -597,7 +597,7 @@ class ExecutiveEntryPresentationUiTest {
         compose.onNodeWithTag("login-submit")
             .assertHeightIsAtLeast(64.dp)
             .assertIsNotEnabled()
-        assertTextDoesNotOverflow("v${BuildConfig.VERSION_NAME}", scrollIntoView = false)
+        assertTextDoesNotOverflow("v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", scrollIntoView = false)
         assertTextDoesNotOverflow("Login", scrollIntoView = false)
         val submit = compose.onNodeWithTag("login-submit").getUnclippedBoundsInRoot()
         val version = compose.onNodeWithTag("login-version").getUnclippedBoundsInRoot()

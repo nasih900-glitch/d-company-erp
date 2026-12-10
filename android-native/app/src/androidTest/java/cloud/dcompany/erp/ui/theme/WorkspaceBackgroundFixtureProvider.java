@@ -42,8 +42,7 @@ import java.util.zip.CRC32;
  * before parsing arguments or disclosing fixture state.
  */
 public final class WorkspaceBackgroundFixtureProvider extends ContentProvider {
-    public static final String AUTHORITY = "cloud.dcompany.erp.background-fixtures";
-    private static final String TARGET_PACKAGE = "cloud.dcompany.erp";
+    private static final String TARGET_PACKAGE = cloud.dcompany.erp.BuildConfig.APPLICATION_ID;
     private static final String CREATE_METHOD = "create-fixture";
     private static final String RESULT_URI_KEY = "uri";
     private static final String FIXTURE_DIRECTORY_NAME = "background-fixtures-r4";
@@ -107,7 +106,7 @@ public final class WorkspaceBackgroundFixtureProvider extends ContentProvider {
             RECORDS.put(token, record);
             if (record.gate != null) CONTROLLED.put(token, record);
             Bundle result = new Bundle();
-            result.putString(RESULT_URI_KEY, "content://" + AUTHORITY + "/fixture/" + token);
+            result.putString(RESULT_URI_KEY, "content://" + fixtureAuthority() + "/fixture/" + token);
             return result;
         }
     }
@@ -142,7 +141,7 @@ public final class WorkspaceBackgroundFixtureProvider extends ContentProvider {
     @Override
     public Bundle call(String authority, String method, String arg, Bundle extras) {
         enforceCaller();
-        if (!AUTHORITY.equals(authority)) throw new IllegalArgumentException(UNSUPPORTED);
+        if (!fixtureAuthority().equals(authority)) throw new IllegalArgumentException(UNSUPPORTED);
         return call(method, arg, extras);
     }
 
@@ -313,6 +312,10 @@ public final class WorkspaceBackgroundFixtureProvider extends ContentProvider {
         String token = uri.getPathSegments().get(1);
         if (!token.matches("[0-9a-f]{32}")) throw new FileNotFoundException(UNAVAILABLE);
         return token;
+    }
+
+    private String fixtureAuthority() {
+        return providerContext().getPackageName() + ".background-fixtures";
     }
 
     private void enforceCaller() {

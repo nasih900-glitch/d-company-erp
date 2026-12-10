@@ -13,12 +13,17 @@ internal data class ReviewPanelLayout(
 )
 
 @Serializable
+internal data class StationFloorPosition(val xFraction: Float, val yFraction: Float)
+
+@Serializable
 internal data class ReviewLayoutSnapshot(
     val sidebarOnRight: Boolean = false,
     val sidebarOrder: List<String> = emptyList(),
     val stationOrder: List<String> = emptyList(),
     val panels: Map<String, ReviewPanelLayout> = emptyMap(),
     val locked: Boolean = false,
+    val useBottomDock: Boolean = false,
+    val stationPositions: Map<String, StationFloorPosition> = emptyMap(),
 )
 
 /** One controller owns the workspace layout and last action for a single login. */
@@ -33,11 +38,19 @@ internal class ReviewLayoutController(
 
     val canUndo: Boolean get() = previous != null && !state.locked
 
+    fun setBottomDock(enabled: Boolean) = edit { copy(useBottomDock = enabled) }
+
     fun setSidebarOnRight(onRight: Boolean) = edit { copy(sidebarOnRight = onRight) }
 
     fun setSidebarOrder(order: List<String>) = edit { copy(sidebarOrder = order.distinct()) }
 
     fun setStationOrder(order: List<String>) = edit { copy(stationOrder = order.distinct()) }
+
+    fun placeStation(id: String, xFraction: Float, yFraction: Float) {
+        if (id.isBlank() || !xFraction.isFinite() || !yFraction.isFinite()) return
+        val point = StationFloorPosition(xFraction.coerceIn(0f, 1f), yFraction.coerceIn(0f, 1f))
+        edit { copy(stationPositions = stationPositions + (id to point)) }
+    }
 
     fun moveStation(order: List<String>, visibleOrder: List<String>, from: String, to: String) {
         val sourceIndex = visibleOrder.indexOf(from)
@@ -63,7 +76,7 @@ internal class ReviewLayoutController(
 
     fun setLocked(locked: Boolean) = publish(state.copy(locked = locked))
 
-    fun reset() = edit { ReviewLayoutSnapshot() }
+    fun reset() = edit { ReviewLayoutSnapshot(useBottomDock = useBottomDock) }
 
     fun undo() {
         if (state.locked) return

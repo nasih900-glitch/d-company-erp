@@ -689,6 +689,12 @@ interface GamingDao {
             .toMap()
         rows.forEach { server ->
             val local = localByServerId[server.id] ?: return@forEach
+            // A board read can see a committed link before the sender obtains its POS detail.
+            // Let the outbox finish the two local projections together. A fresh session-only read
+            // cannot establish what is payable on this terminal.
+            if (local.state == GamingSessionState.SEND_PENDING &&
+                (local.orderId != null || server.orderId != null)
+            ) return@forEach
             val reconciliation = gamingServerReconciliation(
                 local.state,
                 server.status,
@@ -913,6 +919,13 @@ interface GamingDao {
             "amountMinor = :amountMinor, lastError = NULL WHERE localId = :localId",
     )
     suspend fun markSessionSent(localId: String, orderId: String, amountMinor: Long)
+
+    /** Keep the confirmed server receipt durable until its POS detail is available to this till. */
+    @Query(
+        "UPDATE local_gaming_sessions SET orderId = :orderId, amountMinor = :amountMinor " +
+            "WHERE localId = :localId AND state = 'send_pending' AND (orderId IS NULL OR orderId = :orderId)",
+    )
+    suspend fun retainPendingPosReceipt(localId: String, orderId: String, amountMinor: Long): Int
 
     /** Persist the confirmed POS handoff before any best-effort board refresh. */
     @Query(

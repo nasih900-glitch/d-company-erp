@@ -32,7 +32,7 @@ internal fun rememberWorkspaceLayout(companyId: String, userId: String): ReviewL
             null
         }
         // Long presses navigate normally until this login enters layout editing.
-        ReviewLayoutController((saved ?: ReviewLayoutSnapshot()).copy(locked = true)) { next ->
+        ReviewLayoutController((saved ?: ReviewLayoutSnapshot(useBottomDock = true)).copy(locked = true)) { next ->
             preferences.edit()
                 .putString(accountKey, format.encodeToString(next.copy(locked = true)))
                 .apply()
@@ -70,6 +70,9 @@ internal fun WorkspaceLayoutDialog(
                     else "Hold and drag the sidebar, a station, or its open panel to move it.",
                 )
                 if (!snapshot.locked) {
+                    TextButton(onClick = { layout.setBottomDock(!snapshot.useBottomDock) }) {
+                        Text(if (snapshot.useBottomDock) "Use sidebar in landscape" else "Use bottom dock in landscape")
+                    }
                     TextButton(onClick = layout::undo, enabled = layout.canUndo) { Text("Undo last change") }
                     if (activePanelKey != null) {
                         if (activePanel != null) {
@@ -89,8 +92,8 @@ internal fun WorkspaceLayoutDialog(
                     }
                     TextButton(
                         onClick = layout::reset,
-                        enabled = snapshot != ReviewLayoutSnapshot(),
-                    ) { Text("Reset layout") }
+                        enabled = snapshot != ReviewLayoutSnapshot(useBottomDock = snapshot.useBottomDock),
+                    ) { Text("Reset positions") }
                 }
             }
         },

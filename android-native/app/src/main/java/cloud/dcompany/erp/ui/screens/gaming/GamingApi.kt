@@ -8,6 +8,7 @@ import cloud.dcompany.erp.core.db.LocalGamingPackageExtensionEntity
 import cloud.dcompany.erp.core.db.LocalGamingSessionAddonActionEntity
 import cloud.dcompany.erp.core.db.LocalModifierSelectionSnapshot
 import cloud.dcompany.erp.core.db.encodeModifierSelections
+import cloud.dcompany.erp.core.net.Order
 import cloud.dcompany.erp.core.remote.RemoteRequestScopeTag
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -510,6 +511,7 @@ data class SessionBillingRepairBody(
 data class SessionPosResult(
     @SerialName("order_id") val orderId: String,
     @SerialName("amount_minor") val amountMinor: Long,
+    val order: Order? = null,
 )
 
 /** An open POS shift on another terminal which can explicitly receive this bill. */
@@ -849,6 +851,7 @@ internal interface GamingApi {
     suspend fun sendToPos(
         @Path("id") id: String,
         @HeaderMap provenance: Map<String, String> = emptyMap(),
+        @Query("include_order") includeOrder: Boolean = false,
     ): SessionPosResult
 
     /** Live, permission-scoped destinations; an empty list never authorises fallback. */

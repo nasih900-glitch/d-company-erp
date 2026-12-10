@@ -2,6 +2,7 @@ package cloud.dcompany.erp.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -16,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,9 +27,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -73,13 +79,15 @@ internal fun matchesFreshTillHandoverAcceptance(
 
 @Composable
 internal fun TillTakeoverDialog(state: TillTakeoverUi, onDismiss: () -> Unit, onMore: () -> Unit,
-    onConfirm: (TillTakeoverUi, String, String, String) -> Unit) {
-    var selected by remember(state.shiftId, state.revision) { mutableStateOf<TillOperatorCandidate?>(null) }
-    var email by remember(state.shiftId, selected?.id) { mutableStateOf("") }
-    var password by remember(state.shiftId, selected?.id) { mutableStateOf("") }
+    onConfirm: (TillTakeoverUi, String, String, String) -> Unit, savedWorkLabel: String? = null) {
+    var selectedId by remember(state.shiftId, state.revision) { mutableStateOf<String?>(null) }
+    val canChoose = state.revision != null && state.preparationBlocker == null
+    val selected = if (canChoose) state.people.firstOrNull { it.id == selectedId } else null
+    var email by remember(state.shiftId, state.revision, selected?.id) { mutableStateOf("") }
+    var password by remember(state.shiftId, state.revision, selected?.id) { mutableStateOf("") }
     fun clearCredentials() { email = ""; password = "" }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, state.shiftId, selected?.id) {
+    DisposableEffect(lifecycle, state.shiftId, state.revision, selected?.id) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) clearCredentials()
         }
@@ -95,22 +103,41 @@ internal fun TillTakeoverDialog(state: TillTakeoverUi, onDismiss: () -> Unit, on
         text = {
             RemoteSensitiveContent {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("The cash shift and running games stay open. Choose the next cashier and have them sign in here.")
-                    if (state.busy) Text("Verifying this till…")
-                    (state.preparationBlocker?.guidance ?: state.error)?.let { Text(it) }
-                    if (!state.busy && state.revision != null && state.people.isEmpty() && state.nextCursor == null) {
-                        Text("No other eligible staff were found for this till.")
+                    Text("The same shop shift and running games stay open during handover.")
+                    if (savedWorkLabel != null && state.preparationBlocker == null) {
+                        Text("Tablet sync · $savedWorkLabel", style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("till-takeover-saved-work"))
                     }
-                    LazyColumn(Modifier.heightIn(max = 200.dp)) {
-                        items(state.people, key = { it.id }) { person ->
-                            TextButton(onClick = { selected = person }, enabled = !state.busy,
-                                modifier = Modifier.heightIn(min = 48.dp).fillMaxWidth()) {
-                                Text(if (selected?.id == person.id) "${person.name} (selected)" else person.name)
+                    if (state.busy) Text("Verifying this till…")
+                    (state.preparationBlocker?.guidance ?: state.error)?.let { message ->
+                        Text(message, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("till-takeover-guidance").semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                    if (canChoose && selected == null) {
+                        if (!state.busy && state.people.isEmpty() && state.nextCursor == null) {
+                            Text("No other eligible staff were found for this till.")
+                        }
+                        if (state.people.isNotEmpty()) Text("Who is taking over?", style = MaterialTheme.typography.titleSmall)
+                        LazyColumn(Modifier.heightIn(max = 200.dp)) {
+                            items(state.people, key = { it.id }) { person ->
+                                TextButton(onClick = { selectedId = person.id }, enabled = !state.busy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    Text(person.name, modifier = Modifier.fillMaxWidth())
+                                }
                             }
                         }
+                        if (state.nextCursor != null) TextButton(onClick = onMore, enabled = !state.busy) { Text("More staff") }
                     }
-                    if (state.nextCursor != null) TextButton(onClick = onMore, enabled = !state.busy) { Text("More staff") }
                     selected?.let {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Incoming cashier", style = MaterialTheme.typography.labelMedium)
+                                Text(it.name, style = MaterialTheme.typography.titleLarge)
+                            }
+                            TextButton(onClick = { selectedId = null }, enabled = !state.busy,
+                                modifier = Modifier.heightIn(min = 48.dp)) { Text("Change cashier") }
+                        }
                         OutlinedTextField(email, { email = it.take(254) }, label = { Text("${it.name}’s email") },
                             enabled = !state.busy, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -134,7 +161,7 @@ internal fun TillTakeoverDialog(state: TillTakeoverUi, onDismiss: () -> Unit, on
         },
         dismissButton = {
             TextButton(onClick = { clearCredentials(); onDismiss() }, enabled = !state.busy,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(if (state.preparationBlocker != null || (!canChoose && state.error != null)) "Back to till" else "Cancel") }
         },
     )
 }

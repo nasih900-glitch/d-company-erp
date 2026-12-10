@@ -143,6 +143,36 @@ class HeldOrderDaoRecoveryTest {
         }
     }
 
+    private fun cachedBill(id: String, version: Long = 1) = HeldOrderCacheEntity(
+        id = id, invoiceNo = null, type = "session", sourceLabel = "Station $id",
+        totalMinor = 10_000, paidMinor = 0, itemsCount = 1, customerName = null,
+        createdAt = "2026-01-01T00:00:00Z", heldAt = null, checkoutVersion = version,
+    )
+
+    @Test
+    fun refreshCannotUndoConcurrentHandoffEditOrRemoval() = runBlocking {
+        val before = listOf("removed", "edited", "paid", "still-held").map { cachedBill(it) }
+        dao.upsertAll(before)
+        val base = dao.allForAlarms().associateBy { it.id }
+        val edited = cachedBill("edited", 2).copy(totalMinor = 500)
+        val new = cachedBill("new-handoff")
+        dao.upsertAll(listOf(edited, new))
+        dao.deleteById("removed")
+        dao.reconcileSnapshot(base, listOf(cachedBill("removed"), cachedBill("edited"), cachedBill("still-held")), true)
+        assertEquals(setOf(edited, new, cachedBill("still-held")), dao.allForAlarms().toSet())
+    }
+
+    @Test
+    fun partialRefreshMergesNewBillsWhileKeepingUnseenAndNewerBills() = runBlocking {
+        val current = cachedBill("existing", 3)
+        val unseen = cachedBill("other-page")
+        dao.upsertAll(listOf(current, unseen))
+        val base = dao.allForAlarms().associateBy { it.id }
+        val discovered = cachedBill("new")
+        dao.reconcileSnapshot(base, listOf(current.copy(checkoutVersion = 1), discovered), false)
+        assertEquals(setOf(current, unseen, discovered), dao.allForAlarms().toSet())
+    }
+
     private fun payment(localId: String, targetOrderId: String) = LocalHeldOrderPaymentEntity(
         localId = localId,
         targetOrderId = targetOrderId,

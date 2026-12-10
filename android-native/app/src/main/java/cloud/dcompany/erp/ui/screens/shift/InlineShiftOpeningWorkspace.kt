@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.dcompany.erp.core.auth.ShiftAccess
 import cloud.dcompany.erp.core.db.ShiftState
+import cloud.dcompany.erp.ui.components.liquidWorkspaceSurface
+import cloud.dcompany.erp.ui.theme.WorkspacePanelShape
 import cloud.dcompany.erp.ui.theme.Spacing
 
 /** Uses the normal Room/outbox command. A button callback never declares the shift open. */
@@ -33,6 +35,7 @@ internal fun InlineShiftOpeningWorkspace(
     onReturn: () -> Unit,
     vm: ShiftViewModel = sharedShiftViewModel(),
     openingFloatDraft: MutableState<String>? = null,
+    fromStaffHome: Boolean = false,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val start by vm.startWorkState.collectAsStateWithLifecycle()
@@ -49,11 +52,13 @@ internal fun InlineShiftOpeningWorkspace(
         onRetryRejected = vm::retryRejectedOpen,
         onVerifyRejected = vm::verifyAndClearRejectedOpen,
         openingFloatDraft = openingFloatDraft,
+        fromStaffHome = fromStaffHome,
     )
 }
 
-internal fun inlineShiftOpeningStatus(state: ShiftUiState): String = when {
+internal fun inlineShiftOpeningStatus(state: ShiftUiState, fromStaffHome: Boolean = false): String = when {
     !state.currentShiftLoaded -> "Checking this till's saved shift state."
+    state.open == null && fromStaffHome -> "No open shop shift."
     state.open == null -> "Your station selection and current order stay in this workspace."
     state.open.local?.state == ShiftState.CLOSE_PENDING ->
         "The saved close is waiting for server confirmation. Review it in Shift before opening another."
@@ -63,6 +68,7 @@ internal fun inlineShiftOpeningStatus(state: ShiftUiState): String = when {
         "Shift saved on this tablet. This verified workspace supports queued work; server confirmation is still pending."
     (state.open.server == null && state.open.local?.serverShiftId == null) ->
         "Shift saved on this tablet. Waiting for server confirmation before Gaming becomes available."
+    fromStaffHome -> "The shop shift is open."
     else -> "Open shift confirmed. Return to your saved work."
 }
 
@@ -80,20 +86,23 @@ internal fun InlineShiftOpeningContent(
     startBlocked: Boolean = false,
     startWorkName: String? = null,
     openingFloatDraft: MutableState<String>? = null,
+    fromStaffHome: Boolean = false,
 ) {
     val heading = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) { heading.bringIntoView() }
+    // Home hosts this card permanently. Only jump to it when explicitly opened from a sale or game.
+    LaunchedEffect(fromStaffHome) { if (!fromStaffHome) heading.bringIntoView() }
     Column(
-        Modifier.fillMaxWidth().testTag("inline-shift-opening-workspace"),
+        Modifier.fillMaxWidth().testTag("inline-shift-opening-workspace")
+            .then(if (fromStaffHome) Modifier.liquidWorkspaceSurface(WorkspacePanelShape).padding(Spacing.md) else Modifier),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Row(Modifier.fillMaxWidth().bringIntoViewRequester(heading), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Shift · same workspace", style = MaterialTheme.typography.titleSmall)
+            Text(if (fromStaffHome) "Shop shift" else "Shift · same workspace", style = MaterialTheme.typography.titleSmall)
             TextButton(onReturn, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Return to work")
+                Text(if (fromStaffHome) "Review shift" else "Return to work")
             }
         }
-        Text(inlineShiftOpeningStatus(state), style = MaterialTheme.typography.bodySmall,
+        Text(inlineShiftOpeningStatus(state, fromStaffHome), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.operationError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

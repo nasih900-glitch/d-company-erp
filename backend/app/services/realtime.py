@@ -199,8 +199,8 @@ def resources_for_path(path: str) -> tuple[str, ...]:
         # financial completion routes are handled above rather than widening
         # every draft-order edit to unrelated customer and finance reads.
         return with_audit("orders", "tables", "kitchen")
-    if "/gaming/sessions" in path and (
-        "/send-to-pos" in path or "/reconcile-to-pos" in path
+    if "/gaming/sessions/" in normalized_path and normalized_path.endswith(
+        ("/send-to-pos", "/handoff-to-pos", "/reconcile-to-pos")
     ):
         return with_audit("gaming", "orders")
     if normalized_path.endswith("/inventory/grn"):

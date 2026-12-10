@@ -34,7 +34,8 @@ internal data class ControlledWorkspaceFixtureState(
 
 /** Resolver helper runs in instrumentation/target code. The manifest provider itself is Java-only. */
 internal object WorkspaceBackgroundFixtures {
-    const val Authority = "cloud.dcompany.erp.background-fixtures"
+    val Authority: String
+        get() = InstrumentationRegistry.getInstrumentation().context.packageName + ".background-fixtures"
     private const val CreateMethod = "create-fixture"
     private const val ResultUriKey = "uri"
 

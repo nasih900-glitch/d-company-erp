@@ -1,3 +1,4 @@
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { useInlineWorkspaceFocus } from '@/lib/use-inline-workspace-focus';
 import DailyWorkWorkspace from '@/modules/staff/DailyWorkWorkspace';
 import { taxPercentage } from './receipt-search';
@@ -216,7 +217,6 @@ const CATEGORY_FROM_TYPE: Record<string, string> = {
 const HELD_ORDER_ALARM_MINUTES = 15;
 // Fallback only — real-time push is the primary mechanism.
 const HELD_ORDERS_POLL_MS = 120_000;
-const UNBILLED_QUEUE_LIMIT = 500;
 
 function unavailableSavedMenuItem(itemId: string): MenuItemDTO {
   return {
@@ -429,9 +429,15 @@ export default function LivePOSScreen() {
   const draftLeaseOwnedKeyRef = useRef<string | null>(null);
   const draftLeaseReleaseRef = useRef<(() => void) | null>(null);
   const splitInputsHydratedKeyRef = useRef<string | null>(null);
+  const heldRequests = useLatestRequest();
   const heldOrderScopeRef = useRef(draftKey);
   heldOrderScopeRef.current = draftKey;
+  useEffect(() => {
+    heldOrderScopeRef.current = draftKey;
+    return () => { heldOrderScopeRef.current = null; };
+  }, [draftKey]);
   const handledIncomingNavigationRef = useRef<string | null>(null);
+  const attemptedBillLookupRef = useRef<string | null>(null);
   const incomingNavigationAttemptRef = useRef<string | null>(null);
 
   // Keep one POS screen as the sole writer for this employee/terminal draft.
@@ -649,6 +655,7 @@ export default function LivePOSScreen() {
     setRetainedCorrectionOrder(null);
     setUnresolvedResumingOrderId(null);
     setHeldOrders([]);
+    setHeldLoadedScope(null);
     setHeldError(null);
     setHeldVerifiedAt(null);
     setHeldRefreshError(null);
@@ -1104,48 +1111,41 @@ export default function LivePOSScreen() {
 
   const loadHeldOrders = useCallback(async (silent = false) => {
     const requestScope = draftKey;
+    const isLatest = heldRequests.begin();
+    const isCurrent = () => isLatest() && heldOrderScopeRef.current === requestScope;
     if (!silent) {
+      attemptedBillLookupRef.current = null;
       setHeldLoading(true);
       setHeldLoadedScope(null);
       setHeldError(null);
     }
     try {
-      const result = await orders.list({
-        status: ['held'],
-        limit: UNBILLED_QUEUE_LIMIT,
-      });
-      // An `open` counter order is private recovery work owned by the client
-      // that created it. Showing it here would let a second cashier collect the
-      // same physical payment. Only explicitly shared, claim-protected bills
-      // are payable from this queue.
-      const queue = result.filter((order) => isIncomingSharedPosOrder(order.status));
-      if (heldOrderScopeRef.current === requestScope) {
-        setHeldOrders(queue);
+      const result = await orders.listHeld(isCurrent);
+      if (isCurrent()) {
+        const { warning } = result;
+        const rows = result.rows.filter((row) => isIncomingSharedPosOrder(row.status));
+        setHeldOrders((previous) => {
+          if (!warning) return rows;
+          const fetched = new Set(result.rows.map((row) => row.id));
+          return [...rows, ...previous.filter((row) => !fetched.has(row.id))];
+        });
         setHeldLoadedScope(requestScope);
-        setHeldVerifiedAt(Date.now());
-        setHeldRefreshError(null);
-        if (result.length === UNBILLED_QUEUE_LIMIT) {
-          setHeldError(
-            'The unbilled queue reached its 500-order safety limit. Bill waiting orders and ask an Owner to review the backlog.',
-          );
-        }
+        if (!warning) setHeldVerifiedAt(Date.now());
+        setHeldRefreshError(warning);
       }
     } catch (e) {
-      if (heldOrderScopeRef.current === requestScope) {
-        setHeldRefreshError((e as Error).message);
-        if (!silent) setHeldError((e as Error).message);
-      }
+      if (isCurrent()) setHeldRefreshError((e as Error).message);
     } finally {
-      if (!silent && heldOrderScopeRef.current === requestScope) setHeldLoading(false);
+      if (isCurrent()) setHeldLoading(false);
     }
-  }, [draftKey]);
+  }, [draftKey, heldRequests]);
   useEffect(() => {
     if (!shiftId) return;
     loadHeldOrders();
     const unsubscribe = subscribeRealtime('orders', () => loadHeldOrders(true));
     const id = setInterval(() => loadHeldOrders(true), HELD_ORDERS_POLL_MS);
-    return () => { unsubscribe(); clearInterval(id); };
-  }, [loadHeldOrders, shiftId]);
+    return () => { heldRequests.invalidate(); unsubscribe(); clearInterval(id); };
+  }, [heldRequests, loadHeldOrders, shiftId]);
 
   // Gross shift collections include itemized POS and separately identified
   // membership payments. They exclude float, refunds and off-shift collections.
@@ -1296,7 +1296,7 @@ export default function LivePOSScreen() {
   }, [heldOrders, heldAlarmMuted]);
 
   const resumeOrder = useCallback(async (
-    row: OrderListItemDTO,
+    row: Pick<OrderListItemDTO, 'id'>,
     expectedIncoming?: GamingPosNavigationIntent,
   ): Promise<boolean> => {
     if (localWorkNeedsReconciliation) {
@@ -1332,10 +1332,13 @@ export default function LivePOSScreen() {
     setError(null);
     try {
       const full = await orders.get(row.id);
+      if (heldOrderScopeRef.current !== draftKey) return false;
       if (expectedIncoming) {
         const canonicalSession = await gaming.getSession(expectedIncoming.sessionId);
+        if (heldOrderScopeRef.current !== draftKey) return false;
         if (
-          full.type !== 'session'
+          full.id !== expectedIncoming.orderId
+          || full.type !== 'session'
           || canonicalSession.order_id !== full.id
           || canonicalSession.shift_id !== expectedIncoming.shiftId
         ) {
@@ -1352,11 +1355,12 @@ export default function LivePOSScreen() {
         );
         return false;
       }
-      if (full.status !== 'open' && full.status !== 'held') {
+      if (!isIncomingSharedPosOrder(full.status)) {
+        setShowHeldPicker(true);
         setHeldError(
-          `This incoming bill is already ${full.status}. The queue will refresh; no local draft was opened.`,
+          `This bill is ${full.status}. Only held bills can be opened from the incoming queue.`,
         );
-        void loadHeldOrders(true);
+        setHeldOrders((previous) => previous.filter((item) => item.id !== row.id));
         return false;
       }
       const nextCustomerName = full.customer_name ?? '';
@@ -1398,7 +1402,10 @@ export default function LivePOSScreen() {
         : null);
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      if (heldOrderScopeRef.current === draftKey) {
+        setShowHeldPicker(true);
+        setHeldError((e as Error).message);
+      }
       return false;
     } finally {
       leaveSynchronousPosFlow(checkoutFlowInFlightRef);
@@ -1408,7 +1415,6 @@ export default function LivePOSScreen() {
     deliveryStateCode,
     deliveryVia,
     draftKey,
-    loadHeldOrders,
     localWorkNeedsReconciliation,
     orderType,
     resumingOrder,
@@ -1425,6 +1431,7 @@ export default function LivePOSScreen() {
       draftKey,
       loadedScope: heldLoadedScope,
       queueLoading: heldLoading,
+      queueComplete: !heldRefreshError,
       terminalId,
       shiftId,
       hasOccupiedWork: Boolean(
@@ -1464,12 +1471,20 @@ export default function LivePOSScreen() {
       );
       return;
     }
-    if (decision.kind !== 'open') return;
+    // Legacy servers cap the queue at 500. An explicit Gaming link can still
+    // verify its exact bill and session on the current authenticated terminal.
+    const target = decision.kind === 'open' ? decision.order : { id: incomingNavigation.orderId };
 
     const attemptKey = `${draftKey}:${incomingNavigation.orderId}:${incomingNavigation.sessionId}`;
     if (incomingNavigationAttemptRef.current === attemptKey) return;
+    if (decision.kind === 'lookup') {
+      // A paid/unavailable legacy bill must not trigger another direct lookup
+      // every time its own refresh returns the same partial snapshot.
+      if (attemptedBillLookupRef.current === attemptKey) return;
+      attemptedBillLookupRef.current = attemptKey;
+    }
     incomingNavigationAttemptRef.current = attemptKey;
-    void resumeOrder(decision.order, incomingNavigation).then((opened) => {
+    void resumeOrder(target, incomingNavigation).then((opened) => {
       if (incomingNavigationAttemptRef.current === attemptKey) {
         incomingNavigationAttemptRef.current = null;
       }
@@ -1484,6 +1499,7 @@ export default function LivePOSScreen() {
     draftKey,
     heldLoading,
     heldLoadedScope,
+    heldRefreshError,
     heldOrders,
     incomingNavigation,
     navigate,
@@ -3533,7 +3549,7 @@ export default function LivePOSScreen() {
                 <h3 className="font-bold">Incoming bills</h3>
                 <p className="text-xs text-fg-muted">
                   {heldRefreshError
-                    ? `Queue refresh failed. ${heldVerifiedAt ? `Last verified ${new Date(heldVerifiedAt).toLocaleString()}.` : 'No verified queue is available yet.'}`
+                    ? `Queue verification incomplete. ${heldVerifiedAt ? `Last verified ${new Date(heldVerifiedAt).toLocaleString()}.` : 'No verified queue is available yet.'}`
                     : heldVerifiedAt
                       ? `Verified ${new Date(heldVerifiedAt).toLocaleString()} from the shared server.`
                       : 'Verifying the shared queue…'}
@@ -3593,7 +3609,7 @@ export default function LivePOSScreen() {
                     </div>
                   );
                 })}
-                {!heldOrders.length && (
+                {!heldOrders.length && !heldRefreshError && (
                   <p className="text-fg-muted text-sm text-center py-6">
                     Nothing waiting — Gaming and other shared bills appear here after they are sent to POS.
                   </p>

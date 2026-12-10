@@ -267,7 +267,7 @@ fun PosScreen(
 ) {
     var offlinePaymentConfirmation by remember { mutableStateOf<DirectPaymentConfirmation?>(null) }
     var showStatusDetails by rememberSaveable { mutableStateOf(false) }
-    var showHeldOrders by rememberSaveable { mutableStateOf(false) }
+    var showBills by rememberSaveable { mutableStateOf(false) }
     var showOrderDetails by rememberSaveable { mutableStateOf(false) }
     var configuringItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var voidTarget by remember { mutableStateOf<PosVoidTarget?>(null) }
@@ -399,12 +399,33 @@ fun PosScreen(
 
     LaunchedEffect(state.focusedHeldOrderId, heldOrderIds) {
         if (shouldRevealHeldOrderQueue(state.focusedHeldOrderId, heldOrderIds)) {
-            showHeldOrders = true
+            showBills = true
         }
     }
 
-    LaunchedEffect(heldOrderIds) {
-        if (heldOrderIds.isEmpty()) showHeldOrders = false
+    val billQueueAvailable = !contextualWorkflowOwnsCheckout && !state.checkoutBusy &&
+        offlinePaymentConfirmation == null && !showReceiptHistory
+    val billQueueContent: @Composable (Modifier) -> Unit = { modifier ->
+        PosBillQueue(
+            state = state,
+            receipts = recentReceipts,
+            blockedReason = heldOrderBlockReason,
+            overdueOrderIds = overdueOrderIds,
+            onSelectHeld = { order ->
+                showBills = false
+                onPrepareHeldOrder(order)
+            },
+            onOpenReceipt = { receipt ->
+                showBills = false
+                selectedReceiptId = receipt.receiptId
+            },
+            onOpenRecovery = {
+                showBills = false
+                showStatusDetails = true
+            },
+            onDismissFocus = onDismissHeldFocus,
+            modifier = modifier,
+        )
     }
 
     // Navigation, logout, or an Activity recreation can remove this screen
@@ -427,7 +448,8 @@ fun PosScreen(
         PosContextBar(
             state = state,
             onOpenStatus = { showStatusDetails = true },
-            onOpenHeldOrders = { showHeldOrders = true },
+            onOpenBills = { showBills = true },
+            billsEnabled = billQueueAvailable,
             receiptCount = canonicalReceipts.size,
             onOpenReceipts = { showReceiptHistory = true },
         )
@@ -503,32 +525,14 @@ fun PosScreen(
                         inline = true,
                         modifier = paneModifier,
                     )
-                    tabletInlineWorkflows && showHeldOrders && state.heldOrders.isNotEmpty() -> SectionCard(
+                    tabletInlineWorkflows && showBills && billQueueAvailable -> SectionCard(
                         modifier = paneModifier.testTag("pos-held-orders-inline"),
-                        title = if (state.focusedHeldOrderId != null) {
-                            "Highlighted held order"
-                        } else {
-                            "Held orders awaiting payment"
-                        },
-                        subtitle = "Select a bill to verify it without leaving the register",
+                        title = "Bills",
                         icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                        action = {
-                            TextButton(onClick = { showHeldOrders = false }) { Text("Close") }
-                        },
+                        action = { TextButton(onClick = { showBills = false }) { Text("Close") } },
+                        contentFillsAvailableHeight = true,
                     ) {
-                        HeldOrdersStrip(
-                            orders = state.heldOrders,
-                            overdueOrderIds = overdueOrderIds,
-                            focusedOrderId = state.focusedHeldOrderId,
-                            preparingOrderId = state.preparingHeldOrderId,
-                            enabled = heldOrderBlockReason == null,
-                            blockedReason = heldOrderBlockReason,
-                            onSelect = { order ->
-                                showHeldOrders = false
-                                onPrepareHeldOrder(order)
-                            },
-                            onDismissFocus = onDismissHeldFocus,
-                        )
+                        billQueueContent(Modifier.fillMaxSize())
                     }
                     tabletInlineWorkflows && state.heldOrderReview != null &&
                         access.canCreateAndCollect && voidTarget == null -> HeldOrderReviewDialog(
@@ -795,7 +799,7 @@ fun PosScreen(
                                 onRetryHeldPayment = onRetryHeldPayment,
                                 onFocusOldestOverdue = {
                                     showStatusDetails = false
-                                    showHeldOrders = true
+                                    showBills = true
                                     onFocusOldestOverdue()
                                 },
                                 onSnoozeOverdue = onSnoozeOverdue,
@@ -819,45 +823,14 @@ fun PosScreen(
         )
     }
 
-    if (!tabletInlineWorkflows && showHeldOrders && state.heldOrders.isNotEmpty()) {
+    if (!tabletInlineWorkflows && showBills && billQueueAvailable) {
         AlertDialog(
-            onDismissRequest = { showHeldOrders = false },
+            onDismissRequest = { showBills = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = Radius.shapeLg,
-            title = {
-                Text(
-                    if (state.focusedHeldOrderId != null) {
-                        "Highlighted held order"
-                    } else {
-                        "Held orders awaiting payment"
-                    },
-                )
-            },
-            text = {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    item {
-                        HeldOrdersStrip(
-                            orders = state.heldOrders,
-                            overdueOrderIds = overdueOrderIds,
-                            focusedOrderId = state.focusedHeldOrderId,
-                            preparingOrderId = state.preparingHeldOrderId,
-                            enabled = heldOrderBlockReason == null,
-                            blockedReason = heldOrderBlockReason,
-                            onSelect = { order ->
-                                showHeldOrders = false
-                                onPrepareHeldOrder(order)
-                            },
-                            onDismissFocus = onDismissHeldFocus,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showHeldOrders = false }) { Text("Close") }
-            },
+            title = { Text("Bills") },
+            text = { billQueueContent(Modifier.fillMaxWidth().heightIn(max = 440.dp)) },
+            confirmButton = { TextButton(onClick = { showBills = false }) { Text("Close") } },
         )
     }
 
@@ -1520,7 +1493,8 @@ private fun PosReceiptsButton(receiptCount: Int, onClick: () -> Unit, modifier: 
 private fun PosContextBar(
     state: PosUiState,
     onOpenStatus: () -> Unit,
-    onOpenHeldOrders: () -> Unit,
+    onOpenBills: () -> Unit,
+    billsEnabled: Boolean,
     receiptCount: Int,
     onOpenReceipts: () -> Unit,
 ) {
@@ -1539,13 +1513,13 @@ private fun PosContextBar(
         else -> "POS operational context"
     }
     val details = buildList {
-        if (state.pendingCount > 0) add("${state.pendingCount} pending sync")
+        if (state.pendingCount > 0) add("${state.pendingCount} saved on this tablet · waiting to sync")
         if (state.rejectedCount > 0) add("${state.rejectedCount} need review")
         if (state.overdueHeldOrderIds.isNotEmpty()) {
             add("${state.overdueHeldOrderIds.size} overdue")
         }
         if (state.heldOrders.isNotEmpty()) add("held queue available")
-        if (isEmpty()) add(if (state.online) "Review alerts and Android alarm access" else "Reconnect before payment")
+        if (isEmpty()) add(if (state.online) "Review alerts and Android alarm access" else "Reconnect to verify held bills")
     }.joinToString(" · ")
     val tone = when {
         urgent -> UiTone.Danger
@@ -1589,13 +1563,12 @@ private fun PosContextBar(
                 }
                 ErpButton("Status", onOpenStatus, intent = ActionIntent.Secondary)
                 PosReceiptsButton(receiptCount, onOpenReceipts)
-                if (state.heldOrders.isNotEmpty()) {
-                    ErpButton(
-                        text = "Held (${state.heldOrders.size})",
-                        onClick = onOpenHeldOrders,
-                        intent = ActionIntent.Primary,
-                    )
-                }
+                ErpButton(
+                    text = if (state.heldOrders.isEmpty()) "Bills" else "Bills (${state.heldOrders.size})",
+                    onClick = onOpenBills,
+                    enabled = billsEnabled,
+                    intent = if (state.heldOrders.isEmpty()) ActionIntent.Secondary else ActionIntent.Primary,
+                )
             }
         } else {
             Column(
@@ -1622,14 +1595,13 @@ private fun PosContextBar(
                         intent = ActionIntent.Secondary,
                     )
                     PosReceiptsButton(receiptCount, onOpenReceipts, Modifier.weight(1f))
-                    if (state.heldOrders.isNotEmpty()) {
-                        ErpButton(
-                            text = if (focused) "Review" else "Held (${state.heldOrders.size})",
-                            onClick = onOpenHeldOrders,
-                            modifier = Modifier.weight(1f),
-                            intent = ActionIntent.Primary,
-                        )
-                    }
+                    ErpButton(
+                        text = if (state.heldOrders.isEmpty()) "Bills" else "Bills (${state.heldOrders.size})",
+                        onClick = onOpenBills,
+                        enabled = billsEnabled,
+                        modifier = Modifier.weight(1f),
+                        intent = if (state.heldOrders.isEmpty()) ActionIntent.Secondary else ActionIntent.Primary,
+                    )
                 }
             }
         }
@@ -2103,119 +2075,132 @@ private fun HeldPaymentStatusStrip(
     }
 }
 
-/**
- * Orders waiting to be paid — a table's "Send to POS" lands here. Previously
- * these never appeared anywhere in the native app at all: nothing pulled or
- * displayed them, so a table order reached the server but the till had no
- * way to find and complete it.
- */
+/** The open bill queue and recorded payments have distinct actions and identities. */
 @Composable
-private fun HeldOrdersStrip(
-    orders: List<HeldOrderCacheEntity>,
-    overdueOrderIds: Set<String>,
-    focusedOrderId: String?,
-    preparingOrderId: String?,
-    enabled: Boolean,
+internal fun PosBillQueue(
+    state: PosUiState,
+    receipts: List<PosReceiptEntity>,
     blockedReason: String?,
-    onSelect: (HeldOrderCacheEntity) -> Unit,
+    overdueOrderIds: Set<String>,
+    onSelectHeld: (HeldOrderCacheEntity) -> Unit,
+    onOpenReceipt: (PosReceiptEntity) -> Unit,
+    onOpenRecovery: () -> Unit,
     onDismissFocus: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    val focusedIndex = focusedOrderId?.let { id -> orders.indexOfFirst { it.id == id } }
-        ?.takeIf { it >= 0 }
-    LaunchedEffect(focusedOrderId, focusedIndex) {
-        if (focusedIndex != null) listState.animateScrollToItem(focusedIndex)
+    val focusId = state.focusedHeldOrderId
+    val focusedIndex = state.heldOrders.indexOfFirst { it.id == focusId }
+    val hasSavedPayments = state.pendingCount > 0 || state.rejectedCount > 0 ||
+        state.heldPaymentStatuses.isNotEmpty() || state.heldRejectedCount > 0 ||
+        state.rejectedDirectSales.isNotEmpty()
+    LaunchedEffect(focusId, focusedIndex, hasSavedPayments) {
+        if (focusedIndex >= 0) listState.scrollToItem(focusedIndex + if (hasSavedPayments) 2 else 1)
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-        Text(
-            buildString {
-                append("Held orders (${orders.size})")
-                if (overdueOrderIds.isNotEmpty()) append(" · ${overdueOrderIds.size} overdue")
-            },
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = if (overdueOrderIds.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.operationalDanger,
-        )
-        blockedReason?.let { reason ->
-            Text(
-                reason,
-                modifier = Modifier.padding(top = Spacing.xs)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.operationalWarning,
-                style = MaterialTheme.typography.labelSmall,
+    LazyColumn(
+        modifier = modifier.testTag("pos-bill-queue"),
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        if (hasSavedPayments) {
+            item(key = "recovery") {
+                ErpButton(
+                    "Review saved payments", onOpenRecovery,
+                    modifier = Modifier.fillMaxWidth(), intent = ActionIntent.Secondary,
+                )
+            }
+        }
+        item(key = "held-header") {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text("Awaiting payment (${state.heldOrders.size})", style = MaterialTheme.typography.titleSmall)
+                state.heldQueueRefreshError?.let { message ->
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.operationalWarning,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                if (state.heldOrders.isEmpty()) {
+                    Text("No held bills on this tablet.", style = MaterialTheme.typography.bodySmall)
+                } else if (blockedReason != null) {
+                    Text(
+                        blockedReason,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.operationalWarning,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        items(state.heldOrders, key = { "held:${it.id}" }) { order ->
+            val focused = order.id == focusId
+            Column(
+                Modifier.fillMaxWidth().clip(Radius.shapeMd)
+                    .background(
+                        if (focused) MaterialTheme.colorScheme.operationalInformationContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                    .then(
+                        if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.operationalInformation, Radius.shapeMd)
+                        else Modifier,
+                    ),
+            ) {
+                val reference = order.invoiceNo ?: "Order ${order.id.take(8)}"
+                PosBillRow(
+                    title = order.sourceLabel ?: reference,
+                    detail = listOfNotNull(
+                        reference.takeIf { order.sourceLabel != null },
+                        order.customerName?.takeIf { it.isNotBlank() },
+                        if (order.id == state.preparingHeldOrderId) "Verifying total"
+                        else if (order.id in overdueOrderIds) "Overdue" else null,
+                        "${order.itemsCount} ${if (order.itemsCount == 1) "item" else "items"}",
+                    ).joinToString(" · "),
+                    amount = order.dueMinor,
+                    enabled = blockedReason == null,
+                    onClick = { onSelectHeld(order) },
+                )
+                if (focused) TextButton(onClick = onDismissFocus) { Text("Clear highlight") }
+            }
+        }
+        item(key = "receipt-header") {
+            Text("Recent receipts on this tablet", style = MaterialTheme.typography.titleSmall)
+        }
+        if (receipts.isEmpty()) {
+            item(key = "no-receipts") {
+                Text("No receipts saved yet.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        items(receipts, key = { "receipt:${it.receiptId}" }) { receipt ->
+            val reference = receipt.invoiceNo ?: "Order ${receipt.orderId.take(8)}"
+            PosBillRow(
+                title = receipt.sourceLabel ?: reference,
+                detail = listOfNotNull(reference.takeIf { receipt.sourceLabel != null }, receipt.method.paymentMethodLabel())
+                    .joinToString(" · "),
+                amount = receipt.amountMinor,
+                enabled = true,
+                onClick = { onOpenReceipt(receipt) },
             )
         }
-        focusedOrderId?.let { id ->
-            val focused = orders.firstOrNull { it.id == id }
-            if (focused != null) {
-                Row(
-                    Modifier.fillMaxWidth()
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .padding(top = Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    Text(
-                        "Alert opened: ${focused.sourceLabel ?: focused.invoiceNo ?: "held order"}. " +
-                            "Review the highlighted card, then tap it to verify and bill.",
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    TextButton(onClick = onDismissFocus) { Text("Clear highlight") }
-                }
-            }
+    }
+}
+
+@Composable
+private fun PosBillRow(title: String, detail: String, amount: Long, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(Radius.shapeMd)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .heightIn(min = 56.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(Spacing.sm))
-        LazyRow(
-            state = listState,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            items(orders, key = { it.id }) { order ->
-                val focused = order.id == focusedOrderId
-                val overdue = order.id in overdueOrderIds
-                Column(
-                    Modifier.clip(Radius.shapeMd)
-                        .background(
-                            when {
-                                focused -> MaterialTheme.colorScheme.operationalInformationContainer
-                                overdue -> MaterialTheme.colorScheme.operationalDanger.copy(alpha = 0.16f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            },
-                        )
-                        .then(
-                            if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.operationalInformation, Radius.shapeMd)
-                            else Modifier,
-                        )
-                        .heightIn(min = 72.dp)
-                        .clickable(enabled = enabled) { onSelect(order) }
-                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                ) {
-                    Text(
-                        order.sourceLabel ?: order.invoiceNo ?: "Order",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        if (preparingOrderId == order.id) {
-                            "Verifying the live total — wait before selecting again"
-                        } else if (overdue) {
-                            "Overdue · ${order.itemsCount} item(s) · due ${order.dueMinor.asRupees()}"
-                        } else {
-                            "${order.itemsCount} item(s) · due ${order.dueMinor.asRupees()}"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (preparingOrderId == order.id) {
-                        OperationalStatusBadge(
-                            label = "Verifying",
-                            tone = UiTone.Information,
-                        )
-                    }
-                }
-            }
-        }
+        NumericValue(value = amount.asRupees(), style = MaterialTheme.typography.titleSmall)
     }
 }
 

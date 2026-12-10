@@ -1,6 +1,10 @@
 # D Company ERP — current project state
 
-## Local Build 90 release candidate
+## Local Build 91 release candidate
+
+Build 91 (`3.1.85`) advances the [coordinated Android, web and backend release](docs/V3_1_85_RELEASE_CANDIDATE.md) from the corrected Build 90 (`3.1.84`). Room remains at 58 and Alembic at 0105.
+
+## Build 90 release history
 
 Version 3.1.83 targets Android build 90, Room 58 and Alembic 0105.
 The [candidate record](docs/V3_1_83_RELEASE_CANDIDATE.md) describes its scope
