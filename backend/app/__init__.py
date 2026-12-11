@@ -1,3 +1,3 @@
 """D Company ERP backend application package."""
 
-__version__ = "3.1.86"
+__version__ = "3.1.87"

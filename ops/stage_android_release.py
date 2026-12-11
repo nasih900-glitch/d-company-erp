@@ -570,8 +570,10 @@ def _inspect_running_release(payload: dict[str, Any]) -> dict[str, Any]:
             raise AndroidReleaseStagingError("Build 90 staging requires its exact Android version pair")
     if version == "3.1.85":
         raise AndroidReleaseStagingError("Build 91 version 3.1.85 is superseded by the original GTA release")
-    if version == "3.1.86" or code == 91:
-        if version != "3.1.86" or type(code) is not int or code != 91:
+    if version == "3.1.86":
+        raise AndroidReleaseStagingError("Build 91 version 3.1.86 is superseded by the audited 3.1.87 release")
+    if version == "3.1.87" or code == 91:
+        if version != "3.1.87" or type(code) is not int or code != 91:
             raise AndroidReleaseStagingError("Build 91 staging requires its exact Android version pair")
     if version == "3.1.80" or code == 87:
         raise AndroidReleaseStagingError("Build 87 is a superseded unsigned candidate")

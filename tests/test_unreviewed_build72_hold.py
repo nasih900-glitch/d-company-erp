@@ -110,7 +110,7 @@ def test_build90_selects_the_guarded_existing_upgrade(tmp_path, existing_env, co
     assert result.returncode == expected, result.stderr
 
 
-@pytest.mark.parametrize(("version", "expected_build"), [("3.1.79", "72"), ("3.1.83", ""), ("3.1.84", "90"), ("3.1.86", "91")])
+@pytest.mark.parametrize(("version", "expected_build"), [("3.1.79", "72"), ("3.1.83", ""), ("3.1.84", "90"), ("3.1.87", "91")])
 def test_installer_selects_correct_retained_redis_route(tmp_path, version, expected_build):
     source = INSTALLER.read_text()
     start = source.index("elif grep", source.index("TYPED_LEDGER_TRANSITION=true\n"))
@@ -342,14 +342,36 @@ def test_runtime_verifier_modes_survive_private_source_extraction(tmp_path):
 
 
 @pytest.mark.parametrize(("repo", "flag", "existing", "maintenance", "ok"), [
-    ("3.1.86", "BUILD91_UPGRADE_EVIDENCE", True, True, True),
-    ("3.1.86", "BUILD91_UPGRADE_EVIDENCE", False, True, False),
-    ("3.1.86", "BUILD91_UPGRADE_EVIDENCE", True, False, False),
-    ("3.1.86", "BUILD90_UPGRADE_EVIDENCE", True, True, False),
+    ("3.1.87", "BUILD91_UPGRADE_EVIDENCE", True, True, True),
+    ("3.1.87", "BUILD91_UPGRADE_EVIDENCE", False, True, False),
+    ("3.1.87", "BUILD91_UPGRADE_EVIDENCE", True, False, False),
+    ("3.1.87", "BUILD90_UPGRADE_EVIDENCE", True, True, False),
     ("3.1.84", "BUILD91_UPGRADE_EVIDENCE", True, True, False),
 ])
 def test_build91_requires_matching_source_and_private_upgrade_route(tmp_path, repo, flag, existing, maintenance, ok):
-    result, _ = _run(tmp_path, "3.1.86", repo, existing_env=existing, environment={
+    result, _ = _run(tmp_path, "3.1.87", repo, existing_env=existing, environment={
         "MAINTENANCE_CONFIRMED": "true" if maintenance else "false", flag: "/private/upgrade.json",
     })
     assert (result.returncode == 0) is ok, result.stderr
+
+
+@pytest.mark.parametrize(("script_version", "repo_version"), [
+    ("3.1.86", "3.1.86"),
+    ("3.1.86", "3.1.87"),
+    ("3.1.87", "3.1.86"),
+])
+def test_superseded_build91_version_86_is_refused_before_mutation(tmp_path, script_version, repo_version):
+    result, trace = _run(
+        tmp_path,
+        script_version,
+        repo_version,
+        existing_env=True,
+        environment={
+            "MAINTENANCE_CONFIRMED": "true",
+            "BUILD91_UPGRADE_EVIDENCE": "/private/upgrade.json",
+        },
+    )
+    assert result.returncode == 1
+    assert "3.1.86 is superseded" in result.stderr
+    assert "preflight passed" not in result.stdout
+    assert not trace.exists() or trace.read_text().splitlines() == ["show HEAD:.env.production.example"]

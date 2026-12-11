@@ -2,7 +2,7 @@
 
 ## Local Build 91 release candidate
 
-Build 91 (`3.1.86`) advances the [coordinated Android, web and backend release](docs/V3_1_86_RELEASE_CANDIDATE.md) from the corrected Build 90 (`3.1.84`). Room remains at 58 and Alembic at 0105.
+Build 91 (`3.1.87`) advances the [coordinated Android, web and backend release](docs/V3_1_87_RELEASE_CANDIDATE.md) from the corrected Build 90 (`3.1.84`). Room remains at 58 and Alembic at 0105. The historical `v3.1.86` candidate remains superseded and immutable.
 
 ## Build 90 release history
 
