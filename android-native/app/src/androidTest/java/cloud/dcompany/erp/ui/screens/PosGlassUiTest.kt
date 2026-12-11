@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.platform.app.InstrumentationRegistry
 import cloud.dcompany.erp.core.auth.PosAccess
 import cloud.dcompany.erp.core.auth.ShiftAccess
@@ -224,11 +225,15 @@ class PosGlassUiTest {
         compose.onNodeWithTag("pos-inline-cash-received")
             .assertIsFocused()
             .assertTextContains("100")
+        closeSoftKeyboard()
+        compose.waitForIdle()
         assertPaymentFooterTextFits()
         compose.runOnIdle { viewportWidth.value = 1280 }
         compose.onNodeWithTag("pos-inline-cash-received")
             .assertIsFocused()
             .assertTextContains("100")
+        closeSoftKeyboard()
+        compose.waitForIdle()
         assertPaymentFooterTextFits()
         compose.runOnIdle { assertEquals(0, fixture.writeCalls) }
     }
@@ -338,6 +343,9 @@ class PosGlassUiTest {
         ).performClick()
         recomposedSearch.assertIsNotFocused()
         cash.performTextReplacement("100")
+        cash.assertIsFocused().assertTextContains("100")
+        closeSoftKeyboard()
+        compose.waitForIdle()
         compose.onNodeWithTag("pos-cart-total").assertIsDisplayed()
         assertFullTarget(
             compose.onNodeWithTag("pos-take-payment"),

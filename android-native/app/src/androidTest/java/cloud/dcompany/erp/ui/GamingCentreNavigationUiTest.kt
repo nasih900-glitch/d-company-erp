@@ -112,7 +112,7 @@ class GamingCentreNavigationUiTest {
             }
         }
 
-        listOf(Destination.Pos, Destination.Shift, Destination.Customers).forEach { target ->
+        listOf(Destination.Pos, Destination.Shift).forEach { target ->
             compose.onNodeWithContentDescription(
                 "${target.label}. ${target.description}",
                 useUnmergedTree = true,
@@ -122,6 +122,10 @@ class GamingCentreNavigationUiTest {
         compose.onNodeWithTag("workspace-more-modules").performClick()
         compose.onNodeWithTag("workspace-more-panel").assertIsDisplayed()
         compose.onNodeWithTag("workspace-module-search-input").assertDoesNotExist()
+        compose.onNodeWithTag("workspace-destination-Customers").performClick()
+        compose.onNodeWithText("Current: Customers").assertIsDisplayed()
+        compose.onNodeWithTag("workspace-more-modules").performClick()
+        compose.onNodeWithTag("workspace-more-panel").assertIsDisplayed()
         compose.onNodeWithTag("workspace-destination-Inventory").performClick()
         compose.onNodeWithText("Current: Stock").assertIsDisplayed()
     }

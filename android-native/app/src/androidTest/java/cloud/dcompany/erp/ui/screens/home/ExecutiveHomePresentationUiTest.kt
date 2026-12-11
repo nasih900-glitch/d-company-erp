@@ -226,7 +226,7 @@ class ExecutiveHomePresentationUiTest {
         compose.onNodeWithText("POS 18,450.00").assertIsDisplayed()
         assertFullyInsideRoot("home-recent-activity")
         assertFullyInsideRoot("home-sales-trend")
-        assertWideLowerPanelsFit(fontScale = 1f, stateLabel = "loaded", expectedHeight = 276.dp)
+        assertWideLowerPanelsFit(fontScale = 1f, stateLabel = "loaded", expectedHeight = 260.dp)
         val recentBounds = compose.onNodeWithTag("home-recent-activity").getUnclippedBoundsInRoot()
         val salesBounds = compose.onNodeWithTag("home-sales-trend").getUnclippedBoundsInRoot()
         assertEquals(
@@ -354,7 +354,7 @@ class ExecutiveHomePresentationUiTest {
         assertTaggedTextDoesNotOverflow("workspace-appearance-label")
         assertTaggedTextDoesNotOverflow("workspace-date-label")
         assertTaggedTextDoesNotOverflow("workspace-time-label")
-        assertBounds("workspace-header", left = 192f, top = 8f, right = 1_272f, bottom = 64f, tolerance = 2f)
+        assertBounds("workspace-header", left = 192f, top = 8f, right = 1_272f, bottom = 70f, tolerance = 2f)
         assertBounds("home-kpi-row", left = 210f, top = 252.3f, right = 1_254f, bottom = 344.5f, tolerance = 2f)
         val reviewFrame = compose.onNodeWithTag("executive-home-frame").getUnclippedBoundsInRoot()
         val reviewLower = compose.onNodeWithTag("home-lower-row").getUnclippedBoundsInRoot()
@@ -574,7 +574,7 @@ class ExecutiveHomePresentationUiTest {
         compose.onNodeWithTag("home-refresh").assertIsDisplayed().assertIsNotEnabled()
         assertSameBounds("fresh to initial loading refresh action", freshRefreshBounds, "home-refresh")
         assertLoadingRefreshContrast("night-loading")
-        assertWideLowerPanelsFit(fontScale = 1f, stateLabel = "unavailable", expectedHeight = 276.dp)
+        assertWideLowerPanelsFit(fontScale = 1f, stateLabel = "unavailable", expectedHeight = 260.dp)
 
         compose.runOnIdle {
             state.value = HomeUiState(loading = false, error = "Couldn’t refresh the dashboard")
@@ -595,7 +595,7 @@ class ExecutiveHomePresentationUiTest {
         compose.onNodeWithContentDescription("Retry dashboard snapshot").assertIsDisplayed()
         assertSameBounds("fresh to error refresh action", freshRefreshBounds, "home-refresh")
         assertHeroStateContrast("night-error")
-        assertWideLowerPanelsFit(fontScale = 1f, stateLabel = "error", expectedHeight = 276.dp)
+        assertWideLowerPanelsFit(fontScale = 1f, stateLabel = "error", expectedHeight = 260.dp)
         compose.onNodeWithTag("home-refresh").assertIsEnabled().assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle { assertEquals(1, refreshes.value) }
 
@@ -976,7 +976,8 @@ class ExecutiveHomePresentationUiTest {
     }
 
     private fun assertApprovedWideGeometry() {
-        val frameBottom = compose.onNodeWithTag("executive-home-frame").getUnclippedBoundsInRoot().bottom
+        val frame = compose.onNodeWithTag("executive-home-frame").getUnclippedBoundsInRoot()
+        val frameBottom = frame.bottom
         assertBounds(
             "workspace-navigation-rail",
             left = 8f,
@@ -987,16 +988,26 @@ class ExecutiveHomePresentationUiTest {
         )
         assertBounds("workspace-navigation-rail-surface", left = 8f, top = 8f, right = 192f, bottom = frameBottom.value, tolerance = 2f)
         assertBounds("workspace-navigation-rail-controls", left = 8f, top = 8f, right = 192f, bottom = frameBottom.value, tolerance = 2f)
-        assertBounds("workspace-header", left = 192f, top = 8f, right = 1_272f, bottom = 64f, tolerance = 2f)
-        assertBounds("home-hero", left = 192f, top = 8f, right = 1_272f, bottom = 318f, tolerance = 2f)
-        assertBounds("home-kpi-row", left = 210f, top = 268f, right = 1_254f, bottom = 364f, tolerance = 2f)
-        assertBounds("home-shortcut-row", left = 210f, top = 380f, right = 1_254f, bottom = 484f, tolerance = 2f)
+        assertBounds("workspace-header", left = 192f, top = 8f, right = 1_272f, bottom = 70f, tolerance = 2f)
+        val baselineFrameHeight = 784.dp
+        val compressedHeight = ((baselineFrameHeight - (frame.bottom - frame.top)).coerceAtLeast(0.dp) / 144.dp)
+            .coerceIn(0f, 1f)
+        val expectedHeroBottom = frame.top + 310.dp - 50.dp * compressedHeight
+        val expectedKpiTop = frame.top + 260.dp - 42.dp * compressedHeight
+        val expectedKpiBottom = expectedKpiTop + 96.dp - 10.dp * compressedHeight
+        val expectedShortcutTop = frame.top + 372.dp - 56.dp * compressedHeight
+        val expectedShortcutBottom = expectedShortcutTop + 104.dp - 12.dp * compressedHeight
+        val expectedLowerTop = frame.top + 492.dp - 72.dp * compressedHeight
+        val expectedLowerBottom = frame.bottom - 16.dp
+        assertBounds("home-hero", left = 192f, top = frame.top.value, right = 1_272f, bottom = expectedHeroBottom.value, tolerance = 2f)
+        assertBounds("home-kpi-row", left = 210f, top = expectedKpiTop.value, right = 1_254f, bottom = expectedKpiBottom.value, tolerance = 2f)
+        assertBounds("home-shortcut-row", left = 210f, top = expectedShortcutTop.value, right = 1_254f, bottom = expectedShortcutBottom.value, tolerance = 2f)
         assertBounds(
             "home-lower-row",
             left = 208f,
-            top = 500f,
+            top = expectedLowerTop.value,
             right = 1_256f,
-            bottom = 776f,
+            bottom = expectedLowerBottom.value,
             tolerance = 2f,
         )
     }

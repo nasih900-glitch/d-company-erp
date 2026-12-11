@@ -62,6 +62,9 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -1232,7 +1235,10 @@ class WorkspaceScaffoldUiTest {
             val brightHeader = compactSurfaceSample("workspace-header")
             val brightDock = compactSurfaceSample("workspace-bottom-dock")
             assertTrue("Compact header must project both ready scenes", colorDistance(darkHeader, brightHeader) >= 12)
-            assertTrue("Compact dock must project both ready scenes", colorDistance(darkDock, brightDock) >= 12)
+            assertTrue(
+                "Compact dock is the fixed original-GTA control surface and must remain scene-independent",
+                colorDistance(darkDock, brightDock) < 12,
+            )
             assertCompactNavigationLabelsAndContrast(appearance, current.value)
             compose.onNodeWithTag("workspace-dock-Pos").performClick()
             compose.onNodeWithText("Pos count 0").assertIsDisplayed()
@@ -1275,12 +1281,22 @@ class WorkspaceScaffoldUiTest {
         }
         assertTextDoesNotOverflow("workspace-connectivity-label")
         assertTextDoesNotOverflow("workspace-outbox-label")
-        val tags = listOf(
-            "workspace-header-destination-label",
-            "workspace-connectivity-label",
-            "workspace-outbox-label",
-        ) + labels.map { "workspace-dock-label-$it" }
-        val nodes = tags.map { it to compose.onNodeWithTag(it, useUnmergedTree = true) } + listOf(
+        val nodes = listOf(
+            "workspace-header-brand-lounge" to compose.onNode(
+                hasText("GAMING LOUNGE") and hasAnyAncestor(hasTestTag("workspace-header-identity")),
+                useUnmergedTree = true,
+            ),
+            "workspace-connectivity-label" to compose.onNodeWithTag(
+                "workspace-connectivity-label", useUnmergedTree = true,
+            ),
+            "workspace-outbox-label" to compose.onNodeWithTag(
+                "workspace-outbox-label", useUnmergedTree = true,
+            ),
+        ) + labels.map { label ->
+            "workspace-dock-label-$label" to compose.onNodeWithTag(
+                "workspace-dock-label-$label", useUnmergedTree = true,
+            )
+        } + listOf(
             "appearance-label" to if (destination == Destination.Dashboard) {
                 compose.onNodeWithTag("workspace-appearance-label", useUnmergedTree = true)
             } else {
