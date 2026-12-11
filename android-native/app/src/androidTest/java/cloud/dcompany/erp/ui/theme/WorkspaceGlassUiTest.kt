@@ -19,6 +19,8 @@ import android.view.FrameMetrics
 import android.view.ViewConfiguration
 import android.view.Window
 import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -2735,14 +2737,46 @@ class WorkspaceGlassUiTest {
         val density = compose.activity.resources.displayMetrics.density
         assertEquals(2_560, (1_280 * density).roundToInt())
         assertEquals(1_600, (800 * density).roundToInt())
+        val fixtureBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val gestureHostBounds = compose.onNodeWithTag("workspace-wide-gesture-host")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val rootInsets = checkNotNull(
+            ViewCompat.getRootWindowInsets(compose.activity.window.decorView),
+        )
+        val expectedSafeBottom = maxOf(
+            rootInsets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom,
+            rootInsets.getInsets(WindowInsetsCompat.Type.displayCutout()).bottom,
+            if (rootInsets.isVisible(WindowInsetsCompat.Type.ime())) {
+                rootInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            } else {
+                0
+            },
+        )
+        assertTrue(
+            "Workspace gesture host must remain inside the fixture: " +
+                "fixture=$fixtureBounds host=$gestureHostBounds",
+            gestureHostBounds.left >= fixtureBounds.left - 1f &&
+                gestureHostBounds.top >= fixtureBounds.top - 1f &&
+                gestureHostBounds.right <= fixtureBounds.right + 1f &&
+                gestureHostBounds.bottom <= fixtureBounds.bottom + 1f,
+        )
+        assertEquals(
+            "Workspace gesture host must reserve the measured safe bottom inset",
+            expectedSafeBottom.toFloat(),
+            fixtureBounds.bottom - gestureHostBounds.bottom,
+            1f,
+        )
         val frameBounds = compose.onNodeWithTag("executive-home-frame")
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val expectedWidth = (1_264 * density).roundToInt()
-        val expectedHeight = (784 * density).roundToInt()
-        assertEquals(2_528, expectedWidth)
-        assertEquals(1_568, expectedHeight)
+        val framePaddingPx = 8f * density
+        val expectedWidth = (gestureHostBounds.width - framePaddingPx * 2f).roundToInt()
+        val expectedHeight = (gestureHostBounds.height - framePaddingPx * 2f).roundToInt()
         assertEquals(expectedWidth.toFloat(), frameBounds.width, 1f)
         assertEquals(expectedHeight.toFloat(), frameBounds.height, 1f)
+        assertEquals(gestureHostBounds.left + framePaddingPx, frameBounds.left, 1f)
+        assertEquals(gestureHostBounds.top + framePaddingPx, frameBounds.top, 1f)
+        assertEquals(gestureHostBounds.right - framePaddingPx, frameBounds.right, 1f)
+        assertEquals(gestureHostBounds.bottom - framePaddingPx, frameBounds.bottom, 1f)
         assertEquals(expectedWidth, scene.frame.actualKey.viewportWidth)
         assertEquals(expectedHeight, scene.frame.actualKey.viewportHeight)
         assertEquals(frameBounds.left, scene.rootBoundsInRoot.left, 1f)

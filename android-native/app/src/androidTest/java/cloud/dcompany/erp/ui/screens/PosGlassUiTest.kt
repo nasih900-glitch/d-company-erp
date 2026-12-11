@@ -55,6 +55,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -438,14 +439,18 @@ class PosGlassUiTest {
         val initialScroll = verticalScrollValue(catalogScroll)
         val initialLastNodes = compose.onAllNodesWithContentDescription("Product 32, view only")
             .fetchSemanticsNodes()
+        val initialLastTarget = compose.onNodeWithContentDescription("Product 32, view only")
         assertTrue(
             "the deterministic 32-item fixture must begin with its final tile outside the catalogue viewport",
-            initialLastNodes.isEmpty() || initialLastNodes.none { isFullyInside(it.boundsInRoot, "pos-catalog") },
+            initialLastNodes.isEmpty() || !isFullyInside(
+                initialLastTarget.getUnclippedBoundsInRoot(), "pos-catalog",
+            ),
         )
         for (attempt in 0 until 8) {
             val nodes = compose.onAllNodesWithContentDescription("Product 32, view only")
                 .fetchSemanticsNodes()
-            if (nodes.size == 1 && isFullyInside(nodes.single().boundsInRoot, "pos-catalog")) {
+            val target = compose.onNodeWithContentDescription("Product 32, view only")
+            if (nodes.size == 1 && isFullyInside(target.getUnclippedBoundsInRoot(), "pos-catalog")) {
                 break
             }
             catalogScroll.performTouchInput {
@@ -681,15 +686,15 @@ class PosGlassUiTest {
         owner.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     private fun isFullyInside(
-        target: androidx.compose.ui.geometry.Rect,
+        target: DpRect,
         viewportTag: String,
     ): Boolean {
         val viewport = compose.onNodeWithTag(viewportTag, useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
-        return target.left >= viewport.left - 0.5f &&
-            target.top >= viewport.top - 0.5f &&
-            target.right <= viewport.right + 0.5f &&
-            target.bottom <= viewport.bottom + 0.5f
+            .getUnclippedBoundsInRoot()
+        return target.left >= viewport.left - 0.5.dp &&
+            target.top >= viewport.top - 0.5.dp &&
+            target.right <= viewport.right + 0.5.dp &&
+            target.bottom <= viewport.bottom + 0.5.dp
     }
 
     private fun assertFullTarget(
