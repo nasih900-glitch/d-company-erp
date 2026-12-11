@@ -59,7 +59,7 @@ internal enum class WorkspaceBackgroundSlot(
     @DrawableRes val defaultResource: Int,
 ) {
     HOME("Home cover", "home.jpg", R.drawable.workspace_home_default),
-    WORKSPACE("Workspace cover", "workspace.jpg", R.drawable.workspace_shared_default),
+    WORKSPACE("Workspace cover", "workspace.jpg", R.drawable.workspace_gta_original),
 }
 
 internal fun workspaceBackgroundSlot(destination: Destination): WorkspaceBackgroundSlot =

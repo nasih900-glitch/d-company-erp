@@ -471,6 +471,8 @@ internal fun StaffHomeScreen(
     completionMessage: String? = null,
     onDismissCompletion: (() -> Unit)? = null,
     dailyWork: (@Composable () -> Unit)? = null,
+    attendanceWork: (@Composable () -> Unit)? = null,
+    shiftWork: (@Composable () -> Unit)? = null,
     savedWorkLabel: String? = null,
 ) {
     val shell = LocalExecutiveHomeShellLayout.current
@@ -486,19 +488,25 @@ internal fun StaffHomeScreen(
         val sidePadding = if (wide) 24.dp else 16.dp
         val columnWidth = (maxWidth - sidePadding * 2).coerceAtLeast(0.dp)
         val gap = 16.dp
-        val split = wide && dailyWork != null
-        val tillWidth = if (split) (columnWidth - gap) * 0.52f else columnWidth
+        val split = wide && (dailyWork != null || attendanceWork != null || shiftWork != null)
+        val tillWidth = if (split) (columnWidth - gap) * 0.60f else columnWidth
+        val noOpenTill = tillOperator?.status == TillOperatorStatus.NO_SHIFT
         Column(
             Modifier.fillMaxSize().padding(top = topInset).verticalScroll(rememberScrollState())
                 .padding(horizontal = sidePadding, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.fillMaxWidth().homeGlass(WorkspaceGlassRole.PANEL, WorkspacePanelShape)
-                .testTag("home-hero").padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(executiveGreeting(employeeName, java.time.LocalTime.now().hour),
-                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            Column(Modifier.fillMaxWidth()
+                .testTag("home-hero").padding(horizontal = 0.dp, vertical = 8.dp)) {
+                Text("STAFF HOME", color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp)
+                Text("Welcome, ${employeeName.trim().ifBlank { "there" }}",
+                    style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { heading() })
-                Text(locationLabel.ifBlank { "Workspace location unavailable" }, style = MaterialTheme.typography.bodyMedium)
+                Text(locationLabel.ifBlank { "Workspace location unavailable" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             completionMessage?.let { message ->
                 Column(Modifier.fillMaxWidth().homeGlass(WorkspaceGlassRole.PANEL, WorkspacePanelShape)
@@ -516,21 +524,29 @@ internal fun StaffHomeScreen(
                 maxItemsInEachRow = if (split) 2 else 1,
             ) {
                 Column(Modifier.width(tillWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StaffHomeTillCard(
-                        presentation = staffHomeTillPresentation(tillOperator, online, onHandover != null),
-                        savedWorkLabel = savedWorkLabel,
-                        onOpenGaming = if (quickGaming) ({ navigateTo(Destination.Gaming) }) else null,
-                        onAttendance = onAttendance,
-                        onHandover = onHandover,
-                        onRefreshTill = onRefreshTill,
-                    )
+                    if (noOpenTill && shiftWork != null) {
+                        shiftWork()
+                    } else {
+                        StaffHomeTillCard(
+                            presentation = staffHomeTillPresentation(tillOperator, online, onHandover != null),
+                            savedWorkLabel = savedWorkLabel,
+                            onOpenGaming = if (quickGaming) ({ navigateTo(Destination.Gaming) }) else null,
+                            onAttendance = onAttendance,
+                            onHandover = onHandover,
+                            onRefreshTill = onRefreshTill,
+                        )
+                    }
                     if (split && shortcuts.isNotEmpty()) HomeShortcuts(shortcuts, false, navigateTo)
                 }
-                if (dailyWork != null) {
+                if (dailyWork != null || attendanceWork != null || shiftWork != null) {
                     Column(
                         Modifier.width(if (split) columnWidth - gap - tillWidth - 1.dp else columnWidth),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) { dailyWork() }
+                    ) {
+                        if (attendanceWork != null) attendanceWork()
+                        if (dailyWork != null) dailyWork()
+                        if (!noOpenTill && shiftWork != null) shiftWork()
+                    }
                 }
             }
             if (!split && shortcuts.isNotEmpty()) HomeShortcuts(shortcuts, wide, navigateTo)

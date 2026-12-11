@@ -1345,7 +1345,7 @@ class AndroidReleaseStagingTest(unittest.TestCase):
 
     def test_build90_requires_exact_version_pair_before_runtime_inspection(self):
         with patch.object(staging, "inspect_release_pair") as inspect:
-            for version, code in (("3.1.84", 85), ("3.1.85", 90), ("3.1.84", 90.0)):
+            for version, code in (("3.1.84", 85), ("3.1.86", 90), ("3.1.84", 90.0)):
                 with self.subTest(version=version, code=code):
                     with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair"):
                         staging._inspect_running_release(
@@ -1385,13 +1385,13 @@ class AndroidReleaseStagingTest(unittest.TestCase):
 
     def test_build91_requires_matching_package_and_deployment_receipt(self):
         with patch.object(staging, "run_path") as verifier, patch.object(staging, "inspect_release_pair") as inspect:
-            for version, code in (("3.1.85", 89), ("3.1.86", 91), ("3.1.85", 91.0)):
-                with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair|release gates"):
+            for version, code in (("3.1.86", 89), ("3.1.85", 91), ("3.1.86", 91.0)):
+                with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair|release gates|superseded"):
                     staging._inspect_running_release({"version_name": version, "version_code": code})
             verifier.assert_not_called()
             verifier.return_value["staging_identity"].side_effect = ValueError("unverified receipt")
             with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Exact Build 91 deployment"):
-                staging._inspect_running_release({"version_name": "3.1.85", "version_code": 91, "source_git_sha": "1" * 40})
+                staging._inspect_running_release({"version_name": "3.1.86", "version_code": 91, "source_git_sha": "1" * 40})
             verifier.return_value["staging_identity"].assert_called_once_with(
                 Path(staging.DEFAULT_REMOTE_ROOT), "1" * 40, build=91,
             )

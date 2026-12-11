@@ -24,11 +24,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -121,15 +126,17 @@ internal const val LoginReferenceAssetSha256 =
     "679707186d15f553b719ec0313a906f3ce2ce49303ea3ddf2b9a19a59930d49a"
 internal const val LoginSceneHdR1Sha256 =
     "13aa59b3860110f143b0b0a0bba6e84a6847667bacc2e01ae0b3b5990cef2844"
+internal const val LoginSceneGtaSha256 =
+    "e281ec18926442d85c4eb4bb81992eafa9d1d0af28a93e29a69dd03094bbd57b"
 
 private val LoginSceneBackground = WorkspaceBackgroundImage(
     slot = WorkspaceBackgroundSlot.WORKSPACE,
     source = WorkspaceBackgroundSource.BUNDLED,
-    width = 1_672,
-    height = 941,
+    width = 1_920,
+    height = 1_080,
     generation = 0L,
-    contentId = LoginSceneHdR1Sha256,
-    resource = R.drawable.login_scene_hd_r1,
+    contentId = LoginSceneGtaSha256,
+    resource = R.drawable.workspace_gta_original,
 )
 
 /** Produces one immutable scene identity whose pixels exactly match the visible Login backdrop. */
@@ -140,14 +147,16 @@ private object LoginSceneDecoder : WorkspaceBackgroundDecoder {
         targetHeight: Int,
         context: android.content.Context,
     ): Bitmap? {
-        if (image.contentId != LoginSceneHdR1Sha256 || image.resource != R.drawable.login_scene_hd_r1) return null
+        val isGtaScene = image.contentId == LoginSceneGtaSha256 && image.resource == R.drawable.workspace_gta_original
+        val isLegacyScene = image.contentId == LoginSceneHdR1Sha256 && image.resource == R.drawable.login_scene_hd_r1
+        if (!isGtaScene && !isLegacyScene) return null
         val decoded = decodeMeasuredBackground(
             sourceWidth = image.width,
             sourceHeight = image.height,
             targetWidth = targetWidth,
             targetHeight = targetHeight,
             decode = { options ->
-                BitmapFactory.decodeResource(context.resources, R.drawable.login_scene_hd_r1, options)
+                BitmapFactory.decodeResource(context.resources, image.resource ?: R.drawable.login_scene_hd_r1, options)
             },
         ) ?: return null
         val mutable = if (decoded.isMutable) {
@@ -222,14 +231,14 @@ private fun applyLoginSceneGrade(bitmap: Bitmap) {
     paint.shader = null
 }
 
-private val LoginPurple = Color(0xFFBF32FF)
-private val LoginButtonInk = Color(0xFF16051F)
-internal val LoginPanelBackground = Color(0xFF0E061F)
-private val LoginGold = Color(0xFFC8A15B)
-internal val LoginText = Color(0xFFF7F2FA)
-private val LoginMutedText = Color(0xFFD5C8DA)
-private val LoginControlShape = RoundedCornerShape(5.dp)
-private val LoginGlassShape = RoundedCornerShape(28.dp)
+private val LoginPurple = Color(0xFFF4C763)
+private val LoginButtonInk = Color(0xFF211B10)
+internal val LoginPanelBackground = Color(0xFF101924)
+private val LoginGold = Color(0xFFF4C763)
+internal val LoginText = Color(0xFFF5F6F8)
+private val LoginMutedText = Color(0xFFBBCAD5)
+private val LoginControlShape = RoundedCornerShape(10.dp)
+private val LoginGlassShape = RoundedCornerShape(18.dp)
 
 internal data class LoginArtworkSourceCrop(
     val left: Int,
@@ -313,19 +322,26 @@ internal fun loginWideGeometry(
     // The IME changes only the available height. Keep the horizontal composition anchored to
     // width so opening the keyboard cannot move focused controls sideways, while the vertical
     // inset can still contract with the safe viewport.
-    val panelHorizontalInset = minOf(48f, compositionWidth * 0.04f)
-    val panelVerticalInset = minOf(48f, compositionHeight * 0.06f)
-    val panelHeight = (compositionHeight - (panelVerticalInset * 2f)).coerceAtLeast(0f)
-    val formZoneWidth = compositionWidth * 0.36f
-    val canonicalFormTop = panelHeight * 0.36f
-    val minimumFormTop = minOf(64f, panelHeight)
+    // The prototype keeps the sign-in card on the right with a generous
+    // 72dp scene inset, leaving the characters visible on the left.
+    val panelHorizontalInset = minOf(72f, compositionWidth * 0.06f)
+    // The GTA prototype keeps a compact 420x494 card centered on the scene.
+    // Let it contract only when the available viewport is genuinely shorter.
+    val panelHeight = minOf(494f, (compositionHeight - 32f).coerceAtLeast(0f))
+    val panelVerticalInset = ((compositionHeight - panelHeight) / 2f).coerceAtLeast(0f)
+    val formZoneWidth = minOf(420f, compositionWidth * 0.36f)
+    val canonicalFormTop = minOf(104f, panelHeight)
+    val minimumFormTop = minOf(88f, panelHeight)
     val formTop = if (panelHeight <= 64f) {
         panelHeight
     } else {
         minOf(canonicalFormTop, maxOf(minimumFormTop, panelHeight - 356f))
     }
-    val condensedForIme = formTop < 148f
-    val canonicalBrandTop = panelHeight * 0.06f
+    // Form placement is intentionally compact in the normal 800dp viewport;
+    // condensation follows the actual available height rather than that top
+    // coordinate, so the horizontal brand remains visible on the wide login.
+    val condensedForIme = compositionHeight < 520f || panelHeight < 260f
+    val canonicalBrandTop = minOf(28f, panelHeight)
     val brandTop = if (condensedForIme) {
         8f
     } else {
@@ -334,16 +350,16 @@ internal fun loginWideGeometry(
     val brandHeight = if (condensedForIme) {
         48f
     } else {
-        minOf(panelHeight * 0.24f, formTop - brandTop - 8f)
+        minOf(52f, formTop - brandTop - 8f)
     }
-    val identityMinimumHeight = 72f + ((40f + 20f) * fontScale)
+    val identityMinimumHeight = 48f
     val showIdentity = !condensedForIme && brandHeight >= identityMinimumHeight
     return LoginWideGeometry(
         compositionWidth = compositionWidth,
         compositionHeight = compositionHeight,
         compositionLeft = (containerWidth - compositionWidth) / 2f,
         compositionTop = 0f,
-        panelLeft = panelHorizontalInset,
+        panelLeft = compositionWidth - panelHorizontalInset - formZoneWidth,
         panelTop = panelVerticalInset,
         panelHeight = panelHeight,
         formZoneWidth = formZoneWidth,
@@ -480,7 +496,10 @@ internal fun LoginWorkspace(
     }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(LoginPanelBackground).imePadding(),
+        Modifier.fillMaxSize()
+            .background(LoginPanelBackground)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .imePadding(),
     ) {
         val wide = useWideLoginLayout(maxWidth.value)
         val collapsed = maxHeight.value == 0f
@@ -632,52 +651,38 @@ private fun LoginGlassPanel(
     modifier: Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val scene = LocalWorkspaceGlassScene.current
-    val glassReady = scene.isRequestedGlassReady()
     val clipped = modifier.shadow(24.dp, LoginGlassShape, clip = false)
         .clip(LoginGlassShape)
     Box(
-        if (glassReady) {
-            clipped.workspaceGlass(
-                scene = scene,
-                role = WorkspaceGlassRole.PANEL,
-                // The entry artwork and explicit white form typography stay dark in every
-                // application appearance. A Day PANEL would place those white labels on white.
-                day = false,
-                shape = LoginGlassShape,
-            )
-        } else {
-            clipped.background(
-                Brush.verticalGradient(
-                    0f to Color(0xFF100A20).copy(alpha = 0.74f),
-                    0.52f to Color(0xFF090512).copy(alpha = 0.64f),
-                    1f to Color(0xFF050309).copy(alpha = 0.72f),
-                ),
-            ).border(1.dp, Color.White.copy(alpha = 0.24f), LoginGlassShape)
-        },
+        // The original card is dark and readable over the artwork. Avoid applying the
+        // workspace's softened scene here: it made the login controls look like a large
+        // translucent sheet while the reference is mostly opaque.
+        clipped.background(
+            Brush.verticalGradient(
+                0f to Color(0xFF182838).copy(alpha = 0.985f),
+                0.52f to Color(0xFF101D2A).copy(alpha = 0.985f),
+                1f to Color(0xFF0E1925).copy(alpha = 0.985f),
+            ),
+        ).border(1.dp, Color(0xFF6B8295).copy(alpha = 0.72f), LoginGlassShape),
     ) {
-        if (glassReady) {
-            Box(Modifier.matchParentSize().testTag("login-glass-material"))
-        } else {
-            Canvas(Modifier.matchParentSize().testTag("login-glass-material")) {
-                drawRect(
+        Canvas(Modifier.matchParentSize().testTag("login-glass-material")) {
+            drawRect(
                     brush = Brush.linearGradient(
-                        0f to Color.White.copy(alpha = 0.13f),
-                        0.34f to Color.White.copy(alpha = 0.045f),
+                        0f to Color.White.copy(alpha = 0.10f),
+                        0.34f to Color.White.copy(alpha = 0.025f),
                         0.72f to Color.Transparent,
                         start = androidx.compose.ui.geometry.Offset.Zero,
                         end = androidx.compose.ui.geometry.Offset(size.width, size.height * 0.72f),
                     ),
                 )
-                drawRect(
+            drawRect(
                     brush = Brush.verticalGradient(
                         0f to Color.White.copy(alpha = 0.12f),
                         0.14f to Color.Transparent,
                         startY = 0f,
                         endY = size.height,
                     ),
-                )
-            }
+            )
         }
         content()
     }
@@ -701,38 +706,58 @@ private fun LoginBrandHeader(
 ) {
     Box(modifier.testTag("login-brand-panel")) {
         if (showIdentity) {
-            Column(
+            if (wide) {
+                Row(
+                    Modifier.fillMaxSize().padding(end = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DCompanyBrandMark(
+                        size = 44.dp,
+                        contentDescription = "D Company logo",
+                        modifier = Modifier.testTag("login-brand-mark"),
+                    )
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(
+                            "D COMPANY",
+                            modifier = Modifier.testTag("login-brand-name"),
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 18.sp),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.2.sp,
+                            color = LoginText,
+                        )
+                        Text(
+                            "GAMING LOUNGE",
+                            modifier = Modifier.testTag("login-brand-subtitle"),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                            letterSpacing = 1.8.sp,
+                            color = LoginGold,
+                        )
+                    }
+                }
+            } else Column(
                 Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = if (wide) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 DCompanyBrandMark(
-                    size = if (wide) 72.dp else 52.dp,
+                    size = 44.dp,
                     contentDescription = "D Company logo",
                     modifier = Modifier.testTag("login-brand-mark"),
                 )
                 Text(
                     "D COMPANY",
                     modifier = Modifier.fillMaxWidth().testTag("login-brand-name"),
-                    style = if (wide) {
-                        MaterialTheme.typography.titleLarge.copy(fontSize = 36.sp, lineHeight = 40.sp)
-                    } else {
-                        MaterialTheme.typography.titleMedium
-                    },
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = if (wide) 6.sp else 3.sp,
+                    letterSpacing = 3.sp,
                     color = LoginText,
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     "GAMING LOUNGE",
                     modifier = Modifier.fillMaxWidth().testTag("login-brand-subtitle"),
-                    style = if (wide) {
-                        MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, lineHeight = 20.sp)
-                    } else {
-                        MaterialTheme.typography.labelSmall
-                    },
-                    letterSpacing = if (wide) 4.5.sp else 2.sp,
+                    style = MaterialTheme.typography.labelSmall,
+                    letterSpacing = 2.sp,
                     color = LoginGold,
                     textAlign = TextAlign.Center,
                 )
@@ -759,7 +784,7 @@ private fun LoginBackdropGrade(modifier: Modifier) {
         if (requestedImageReady) return@Canvas
         drawRect(
             brush = Brush.horizontalGradient(
-                listOf(Color(0xFF120622), LoginPanelBackground, Color(0xFF08030E)),
+                listOf(Color(0xFF0A131D), LoginPanelBackground, Color(0xFF09111B)),
             ),
         )
         drawRect(
@@ -864,13 +889,13 @@ private fun LoginForm(
 ) {
     val colors = MaterialTheme.colorScheme
     val wide = LocalLoginWide.current
-    val controlHeight = if (wide) 64.dp else 56.dp
+    val controlHeight = if (wide) 48.dp else 56.dp
     val inputColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = LoginPurple,
-        unfocusedBorderColor = Color(0xFF765485).copy(alpha = 0.78f),
-        focusedContainerColor = Color(0xFF2A0B3B).copy(alpha = 0.88f),
-        unfocusedContainerColor = Color(0xFF1B0A2B).copy(alpha = 0.84f),
-        disabledContainerColor = Color(0xFF1B0A2B).copy(alpha = 0.66f),
+        unfocusedBorderColor = Color(0xFF536575).copy(alpha = 0.94f),
+        focusedContainerColor = Color(0xFF101E2B).copy(alpha = 0.96f),
+        unfocusedContainerColor = Color(0xFF101E2B).copy(alpha = 0.90f),
+        disabledContainerColor = Color(0xFF101E2B).copy(alpha = 0.66f),
         cursorColor = LoginPurple,
         focusedTextColor = LoginText,
         unfocusedTextColor = LoginText,
@@ -879,6 +904,25 @@ private fun LoginForm(
         unfocusedPlaceholderColor = LoginMutedText,
     )
     Column(Modifier.fillMaxWidth().testTag("login-form")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "STAFF ACCESS",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.6.sp,
+                color = LoginGold,
+            )
+        }
+        Spacer(Modifier.height(if (wide) 8.dp else 16.dp))
+        Text(
+            "Sign in",
+            style = if (wide) {
+                MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, lineHeight = 44.sp)
+            } else MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = LoginText,
+        )
+        Spacer(Modifier.height(if (wide) 12.dp else 20.dp))
         Text(
             "Email",
             Modifier.fillMaxWidth().testTag("login-email-label"),
@@ -902,7 +946,7 @@ private fun LoginForm(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { onNext() }),
         )
-        Spacer(Modifier.height(if (wide) 10.dp else 16.dp))
+        Spacer(Modifier.height(if (wide) 8.dp else 16.dp))
         Text(
             "Password",
             style = if (wide) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.labelLarge,
@@ -946,7 +990,7 @@ private fun LoginForm(
                 contentColor = LoginMutedText,
                 disabledContentColor = LoginMutedText.copy(alpha = 0.72f),
             ),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("login-recover"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (wide) 36.dp else 48.dp).testTag("login-recover"),
         ) {
             Text(
                 "Forgot password?",
@@ -981,8 +1025,8 @@ private fun LoginForm(
                 ButtonDefaults.buttonColors(
                     containerColor = LoginPurple,
                     contentColor = LoginButtonInk,
-                    disabledContainerColor = Color(0xFF3A2748),
-                    disabledContentColor = Color(0xFFD8CFDC),
+                    disabledContainerColor = Color(0xFF3A4650),
+                    disabledContentColor = Color(0xFFD8E0E6),
                 )
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = controlHeight).testTag("login-submit")
@@ -990,7 +1034,7 @@ private fun LoginForm(
         ) {
             Box(Modifier.fillMaxWidth()) {
                 Text(
-                    if (signingIn) "Signing in…" else "Login",
+                    if (signingIn) "Signing in…" else "Sign in",
                     modifier = Modifier.fillMaxWidth()
                         .padding(horizontal = 32.dp)
                         .align(Alignment.Center),

@@ -106,8 +106,10 @@ internal fun GamingStationFloor(
         val gap = 10.dp
         val columns = (maxWidth / 170.dp).toInt().coerceIn(1, 4)
         val rows = (orderedIds.size + columns - 1) / columns
-        val tileWidth = minOf(238.dp, ((maxWidth - gap * columns) / columns).coerceAtLeast(1.dp))
-        val tileHeight = (104.dp * density.fontScale.coerceAtLeast(1f))
+        // The prototype floor uses the full row. Capping the cards at 238dp left
+        // a large unused gutter on the 1200dp reference composition.
+        val tileWidth = ((maxWidth - gap * columns) / columns).coerceAtLeast(1.dp)
+        val tileHeight = (117.dp * density.fontScale.coerceAtLeast(1f))
         val floorHeight = maxOf(minimumHeight, (tileHeight + gap) * rows + 54.dp)
         val xTravel = with(density) { (maxWidth - tileWidth).toPx().coerceAtLeast(0f) }
         val yTravel = with(density) { (floorHeight - tileHeight).toPx().coerceAtLeast(0f) }

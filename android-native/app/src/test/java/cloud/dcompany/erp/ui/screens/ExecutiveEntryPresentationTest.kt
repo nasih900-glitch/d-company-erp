@@ -62,32 +62,32 @@ class ExecutiveEntryPresentationTest {
         assertEquals(800f, geometry.compositionHeight, 0.01f)
         assertEquals(0f, geometry.compositionLeft, 0.01f)
         assertEquals(0f, geometry.compositionTop, 0.01f)
-        assertEquals(48f, geometry.panelLeft, 0.01f)
-        assertEquals(48f, geometry.panelTop, 0.01f)
-        assertEquals(704f, geometry.panelHeight, 0.01f)
-        assertEquals(0.36f, geometry.formZoneWidth / geometry.compositionWidth, 0.001f)
-        assertEquals(0.6025f, geometry.artworkZoneWidth / geometry.compositionWidth, 0.001f)
+        assertEquals(788f, geometry.panelLeft, 0.01f)
+        assertEquals(153f, geometry.panelTop, 0.01f)
+        assertEquals(494f, geometry.panelHeight, 0.01f)
+        assertEquals(420f, geometry.formZoneWidth, 0.01f)
+        assertEquals(0.615625f, geometry.artworkZoneWidth / geometry.compositionWidth, 0.001f)
         assertEquals(0.79f, geometry.controlWidth / geometry.formZoneWidth, 0.001f)
-        assertEquals(0.06f, geometry.brandTop / geometry.panelHeight, 0.001f)
-        assertEquals(0.30f, (geometry.brandTop + geometry.brandHeight) / geometry.panelHeight, 0.001f)
-        assertEquals(0.36f, geometry.formTop / geometry.panelHeight, 0.001f)
+        assertEquals(28f, geometry.brandTop, 0.01f)
+        assertEquals(52f, geometry.brandHeight, 0.01f)
+        assertEquals(104f, geometry.formTop, 0.001f)
         assertFalse(geometry.condensedForIme)
         assertTrue(geometry.showIdentity)
         assertTrue(imeGeometry.condensedForIme)
         assertFalse(imeGeometry.showIdentity)
         assertEquals(1_280f, imeGeometry.compositionWidth, 0.01f)
         assertEquals(420f, imeGeometry.compositionHeight, 0.01f)
-        assertEquals(48f, imeGeometry.panelLeft, 0.01f)
-        assertEquals(25.2f, imeGeometry.panelTop, 0.01f)
-        assertEquals(369.6f, imeGeometry.panelHeight, 0.01f)
+        assertEquals(788f, imeGeometry.panelLeft, 0.01f)
+        assertEquals(16f, imeGeometry.panelTop, 0.01f)
+        assertEquals(388f, imeGeometry.panelHeight, 0.01f)
         assertEquals(0.79f, imeGeometry.controlWidth / imeGeometry.formZoneWidth, 0.001f)
-        assertEquals(64f, imeGeometry.formTop, 0.01f)
+        assertEquals(88f, imeGeometry.formTop, 0.01f)
         heightSequence.forEach { candidate ->
             assertEquals(1_280f, candidate.compositionWidth, 0.01f)
-            assertEquals(48f, candidate.panelLeft, 0.01f)
-            assertEquals(1_280f * 0.36f, candidate.formZoneWidth, 0.01f)
-            assertEquals(1_280f * 0.36f * 0.79f, candidate.controlWidth, 0.01f)
-            assertEquals(1_280f - 48f - (1_280f * 0.36f), candidate.artworkZoneWidth, 0.01f)
+            assertEquals(788f, candidate.panelLeft, 0.01f)
+            assertEquals(420f, candidate.formZoneWidth, 0.01f)
+            assertEquals(420f * 0.79f, candidate.controlWidth, 0.01f)
+            assertEquals(1_280f - 72f - 420f, candidate.artworkZoneWidth, 0.01f)
         }
         heightSequence.zipWithNext().forEach { (before, after) ->
             assertEquals(before.formZoneWidth, after.formZoneWidth, 0.01f)
@@ -97,10 +97,10 @@ class ExecutiveEntryPresentationTest {
         val afterFormerThreshold = loginWideGeometry(1_280f, 472f)
         assertEquals(0f, beforeFormerThreshold.formTop - afterFormerThreshold.formTop, 0.01f)
         val intermediateLargeText = loginWideGeometry(1_280f, 550f, fontScale = 1.3f)
-        assertFalse(intermediateLargeText.showIdentity)
+        assertTrue(intermediateLargeText.showIdentity)
         assertTrue(intermediateLargeText.panelHeight - intermediateLargeText.formTop >= 0f)
         val veryShort = loginWideGeometry(1_280f, 40f, fontScale = 1.3f)
-        assertEquals(35.2f, veryShort.formTop, 0.01f)
+        assertEquals(8f, veryShort.formTop, 0.01f)
         assertEquals(0f, veryShort.panelHeight - veryShort.formTop, 0.01f)
     }
 
@@ -123,7 +123,7 @@ class ExecutiveEntryPresentationTest {
             projectRoot().resolve("src/main/java/cloud/dcompany/erp/ui/screens/LoginScreen.kt"),
         ).use { it.readText() }
 
-        assertTrue("Login must retain the reconstructed scene", "R.drawable.login_scene_hd_r1" in source)
+        assertTrue("Login must use the supplied original-GTA scene", "R.drawable.workspace_gta_original" in source)
         assertTrue("Login must retain the original shared brand mark", "DCompanyBrandMark" in source)
         assertTrue("The glass surface must remain a native Compose layer", "login-glass-material" in source)
         assertTrue("The glass surface needs a clipped highlight and edge", "LoginGlassShape" in source)
@@ -203,6 +203,14 @@ class ExecutiveEntryPresentationTest {
         assertEquals(1_672, width)
         assertEquals(941, height)
         assertEquals(16f / 9f, width.toFloat() / height, 0.002f)
+    }
+
+    @Test
+    fun `original GTA login scene identity matches the bundled source`() {
+        val image = projectRoot().resolve("src/main/res/drawable-nodpi/workspace_gta_original.jpg")
+        val digest = MessageDigest.getInstance("SHA-256").digest(image.readBytes())
+            .joinToString("") { byte -> "%02x".format(byte) }
+        assertEquals(LoginSceneGtaSha256, digest)
     }
 
     @Test

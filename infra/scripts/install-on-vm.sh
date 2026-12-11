@@ -178,7 +178,7 @@ refuse_unreviewed_successor() {
     echo "Build90 production admission is closed: the existing Redis recreation hold requires a reviewed Build86-to-Build90 transition." >&2
     return 1
   fi
-  if [ "$script_version" = 3.1.85 ] && [ -z "${BUILD91_UPGRADE_EVIDENCE:-}" ]; then
+  if [ "$script_version" = 3.1.86 ] && [ -z "${BUILD91_UPGRADE_EVIDENCE:-}" ]; then
     echo "Build91 production admission is closed: the existing Redis recreation hold requires a reviewed Build90-to-Build91 transition." >&2
     return 1
   fi
@@ -206,6 +206,10 @@ refuse_unreviewed_successor() {
     echo "Build90 version 3.1.83 is superseded by the corrected patch." >&2
     return 1
   fi
+  if [ "$script_version" = 3.1.85 ] || [ "$repo_version" = 3.1.85 ]; then
+    echo "Build91 version 3.1.85 is superseded by the original GTA release." >&2
+    return 1
+  fi
   if [ "$repo_version" = 3.1.84 ] || [ -n "${BUILD90_UPGRADE_EVIDENCE:-}" ]; then
     if [ "$repo_version" != 3.1.84 ] || [ "$script_version" != 3.1.84 ] || \
        [ "${MAINTENANCE_CONFIRMED:-false}" != true ] || [ ! -f .env ] || [ -L .env ] || \
@@ -214,8 +218,8 @@ refuse_unreviewed_successor() {
       return 1
     fi
   fi
-  if [ "$repo_version" = 3.1.85 ] || [ -n "${BUILD91_UPGRADE_EVIDENCE:-}" ]; then
-    if [ "$repo_version" != 3.1.85 ] || [ "$script_version" != 3.1.85 ] || \
+  if [ "$repo_version" = 3.1.86 ] || [ -n "${BUILD91_UPGRADE_EVIDENCE:-}" ]; then
+    if [ "$repo_version" != 3.1.86 ] || [ "$script_version" != 3.1.86 ] || \
        [ "${MAINTENANCE_CONFIRMED:-false}" != true ] || [ ! -f .env ] || [ -L .env ] || \
        [ -n "${BUILD90_UPGRADE_EVIDENCE:-}${BUILD72_UPGRADE_EVIDENCE:-}${BUILD55_ACCEPTANCE_CREDENTIAL_FILE:-}${BUILD66_ACCEPTANCE_CREDENTIAL_FILE:-}${LEGACY_CODE14_REVISION:-}${LEGACY_CODE16_REVISION:-}" ]; then
       echo "Build91 production admission is closed: the Redis recreation hold requires its exact existing upgrade, maintenance confirmation and reviewed evidence." >&2
@@ -461,10 +465,10 @@ if grep -qx 'APP_VERSION=3.1.64' "$CANDIDATE_BUILD_ROOT/.env.production.example"
     fi
   done
   TYPED_LEDGER_TRANSITION=true
-elif grep -Fqx -e 'APP_VERSION=3.1.79' -e 'APP_VERSION=3.1.84' -e 'APP_VERSION=3.1.85' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+elif grep -Fqx -e 'APP_VERSION=3.1.79' -e 'APP_VERSION=3.1.84' -e 'APP_VERSION=3.1.86' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
   LEDGER_BUILD=Build72
   RETAINED_REDIS_EVIDENCE="$BUILD72_UPGRADE_EVIDENCE"
-  if grep -Fqx -e 'APP_VERSION=3.1.84' -e 'APP_VERSION=3.1.85' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+  if grep -Fqx -e 'APP_VERSION=3.1.84' -e 'APP_VERSION=3.1.86' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
     BUILD90_SAME_SCHEMA=true
     LEDGER_BUILD=Build90
     RETAINED_REDIS_BUILD=90
@@ -472,7 +476,7 @@ elif grep -Fqx -e 'APP_VERSION=3.1.79' -e 'APP_VERSION=3.1.84' -e 'APP_VERSION=3
     PRIOR_RELEASE_REVISION=88f6c94c10065206c7433bf42b90b84fe254ca1e
     PRIOR_RELEASE_VERSION=3.1.79
     LEDGER_TRANSITION_OPTIONS=(--same-schema-successor)
-    if grep -qx 'APP_VERSION=3.1.85' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
+    if grep -qx 'APP_VERSION=3.1.86' "$CANDIDATE_BUILD_ROOT/.env.production.example"; then
       LEDGER_BUILD=Build91
       RETAINED_REDIS_BUILD=91
       RETAINED_REDIS_EVIDENCE="$BUILD91_UPGRADE_EVIDENCE"

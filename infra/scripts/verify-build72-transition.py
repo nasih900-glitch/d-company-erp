@@ -251,7 +251,7 @@ def main():
     function, fields = commands[args.mode]
     release = f"Build {args.successor_build or 72}"
     if args.successor_build:
-        version = {90: "3.1.84", 91: "3.1.85"}[args.successor_build]
+        version = {90: "3.1.84", 91: "3.1.86"}[args.successor_build]
         function = {
             "pre": verify_same_schema_before,
             "restore": verify_same_schema_restore,

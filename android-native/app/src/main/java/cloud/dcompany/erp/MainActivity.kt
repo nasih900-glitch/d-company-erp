@@ -16,8 +16,6 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -60,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -210,8 +208,15 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.background,
                     ) {
                         Box(
-                            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                                .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)),
+                            // Keep the dock's paint surface under the gesture strip. Individual
+                            // controls consume mandatory bottom gestures in the dock itself so
+                            // the final system gesture inset cannot become an unpainted chin or a
+                            // dead tap zone.
+                            Modifier.fillMaxSize().windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                                ),
+                            ),
                         ) {
                             AppRoot(
                                 onOpenUpdateLink = ::openSecureUpdate,
@@ -732,7 +737,12 @@ private fun AppRoot(
                 val bugReportState by bugReportVm.state.collectAsStateWithLifecycle()
                 var confirmSignOut by remember(s.me.userId) { mutableStateOf(false) }
                 val currentDestinationState = rememberSaveable(s.me.userId) {
-                    mutableStateOf(resolveWorkspaceDestination(null, destinations))
+                    // The original GTA prototype opens Staff Home after sign-in.
+                    // Notification/deep-link navigation still replaces this explicit default.
+                    mutableStateOf(
+                        if (Destination.Dashboard in destinations) Destination.Dashboard
+                        else resolveWorkspaceDestination(null, destinations),
+                    )
                 }
                 val currentDestination by currentDestinationState
                 val operationalFocusState = remember(s.me.userId) {
@@ -1149,11 +1159,14 @@ private fun AppRoot(
                                     destinations = destinations,
                                     navigateTo = navigateTo,
                                     savedWorkLabel = outboxWorkVisibleLabel(outboxWorkStatus, syncing, showDetail = true),
-                                    dailyWork = if (Destination.Shift in destinations || permissions.has(ErpPermission.StaffAttendanceWrite)) {
+                                    attendanceWork = if (permissions.has(ErpPermission.StaffAttendanceWrite)) {
+                                        { cloud.dcompany.erp.ui.screens.staff.time.InlineSharedAttendance() }
+                                    } else null,
+                                    shiftWork = if (Destination.Shift in destinations) {
                                         {
-                                            cloud.dcompany.erp.ui.screens.staff.time.InlineSharedAttendance()
-                                            if (Destination.Shift in destinations) cloud.dcompany.erp.ui.screens.shift.InlineShiftOpeningWorkspace(
-                                                permissions.shiftAccess(), { navigateTo(Destination.Shift) }, fromStaffHome = true)
+                                            cloud.dcompany.erp.ui.screens.shift.InlineShiftOpeningWorkspace(
+                                                permissions.shiftAccess(), { navigateTo(Destination.Shift) }, fromStaffHome = true,
+                                            )
                                         }
                                     } else null,
                                     tillOperator = tillOperator,
@@ -1457,22 +1470,29 @@ internal fun AuthenticatedWorkspaceHandoff(
     workspace: @Composable () -> Unit,
 ) {
     val nonce = signedIn.freshLoginNonce
-    Crossfade(
-        targetState = nonce,
-        animationSpec = tween(durationMillis = 180),
-        label = "fresh-login-to-workspace",
-    ) { visibleNonce ->
-        if (visibleNonce == null) {
-            workspace()
-        } else {
+    if (nonce == null) {
+        workspace()
+    } else {
+        // The original GTA flow lands directly on Staff Home. Keep the exact
+        // one-shot nonce acknowledgement and lineage guard, but do not make
+        // staff swipe through a cosmetic interstitial before the workspace.
+        var automaticAcknowledgementFailed by remember(nonce) { mutableStateOf(false) }
+        LaunchedEffect(nonce) {
+            if (!onContinue(nonce)) automaticAcknowledgementFailed = true
+        }
+        if (automaticAcknowledgementFailed) {
+            // Preserve the existing guarded recovery for a rare stale-session
+            // race; the normal successful path never composes this prompt.
             RemoteSensitiveContent {
                 FreshLoginSuccessScreen(
-                    nonce = visibleNonce,
+                    nonce = nonce,
                     employeeName = signedIn.me.name,
                     backgroundState = backgroundState,
                     onContinue = onContinue,
                 )
             }
+        } else {
+            Box(Modifier.fillMaxSize().testTag("fresh-login-acknowledging"))
         }
     }
 }

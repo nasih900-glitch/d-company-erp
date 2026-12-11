@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -170,7 +173,6 @@ import cloud.dcompany.erp.ui.theme.WorkspaceBackgroundUiState
 import cloud.dcompany.erp.ui.theme.LocalWorkspaceGlassScene
 import cloud.dcompany.erp.ui.theme.WorkspaceGlassScene
 import cloud.dcompany.erp.ui.theme.WorkspaceGlassRole
-import cloud.dcompany.erp.ui.theme.workspacePresentationAccent
 import cloud.dcompany.erp.ui.theme.workspaceGlass
 import cloud.dcompany.erp.ui.theme.workspaceGlassRoleStyle
 import cloud.dcompany.erp.ui.theme.workspaceBackgroundSlot
@@ -239,7 +241,7 @@ internal fun usesExecutiveNavigationRail(width: Dp, height: Dp): Boolean =
     width >= 960.dp && width > height
 
 internal val ExecutiveSidebarWidth = 184.dp
-internal val ExecutiveUtilityHeight = 56.dp
+internal val ExecutiveUtilityHeight = 62.dp
 
 internal data class WorkspaceHeaderLayoutPolicy(
     val searchWidth: Dp,
@@ -413,18 +415,21 @@ internal fun WorkspaceScaffold(
         // is retained by the saveable-state holder while route changes are instant.
         val viewportWidth = maxWidth
         val compact = !usesExecutiveNavigationRail(viewportWidth, maxHeight)
+        // Build 91 defaults to the original bottom dock while retaining the
+        // explicit sidebar choice from the workspace layout settings.
         val showNavigationRail = !compact && reviewLayout?.state?.useBottomDock != true
         val contentPane: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier) {
                 WorkspaceHeader(
                     destination = current,
+                    tillOperator = tillOperator,
                     employeeName = employeeName,
                     locationLabel = locationLabel,
                     connectivityProblem = connectivityProblem,
                     outboxWorkStatus = outboxWorkStatus,
                     syncing = syncing,
                     pendingSupportCount = pendingSupportCount,
-                    compact = compact,
+                    compact = true,
                     canChangeTill = canChangeTill,
                     appearancePreference = appearancePreference,
                     onAppearancePreferenceChanged = onAppearancePreferenceChanged,
@@ -434,7 +439,7 @@ internal fun WorkspaceScaffold(
                     onSignOut = onSignOut,
                     onOpenReviewLayout = onOpenReviewLayout,
                     offlineDemo = edgeToEdgeReview,
-                    homeFinish = current == Destination.Dashboard,
+                    homeFinish = false,
                 )
                 TillOperatorBanner(tillOperator)
                 RemoteAssistanceRequestWaitingBanner(
@@ -488,6 +493,7 @@ internal fun WorkspaceScaffold(
             // Gesture ownership starts at the window edge, outside the decorative8dp frame.
             Box(
                 Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     .then(
                         if (!navigationRailVisible && !touchExplorationEnabled) {
                             Modifier.systemGestureExclusion { coordinates ->
@@ -550,6 +556,7 @@ internal fun WorkspaceScaffold(
                             ) {
                                 WorkspaceHeader(
                                     destination = current,
+                                    tillOperator = tillOperator,
                                     employeeName = employeeName,
                                     locationLabel = locationLabel,
                                     connectivityProblem = connectivityProblem,
@@ -1122,55 +1129,59 @@ private fun ControlDeckBottomNavigation(
     }
     // The 8dp reserve keeps scaled glyph metrics and pixel rounding from being
     // constrained after the icon, label line height, gap, and item padding.
-    val dockHeight = maxOf(
-        68.dp,
-        22.dp + 2.dp + scaledLabelLineHeight + 16.dp + 8.dp,
-    )
     val includeHome = availableWidth >= 540.dp * density.fontScale.coerceAtLeast(1f)
     val primary = listOfNotNull(
         Destination.Dashboard.takeIf { includeHome },
         Destination.Gaming,
         Destination.Pos,
         Destination.Shift,
-        Destination.Customers,
     ).filter(destinations::contains)
     val moreSelected = current !in primary
-    val scene = LocalWorkspaceGlassScene.current
-    val day = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val glassStyle = workspaceGlassRoleStyle(WorkspaceGlassRole.RAIL, day)
-    val selectedContent = if (scene != null) glassStyle.primaryContent
-        else MaterialTheme.colorScheme.onPrimaryContainer
-    val normalContent = if (scene != null) glassStyle.secondaryContent
-        else MaterialTheme.colorScheme.onSurfaceVariant
-    val selectionAccent = workspacePresentationAccent()
-    Row(
+    // Four destinations plus More fit at 5×142dp + 4×5dp = 730dp. Below
+    // that width each tab flexes instead of clipping the portrait dock.
+    val fixedTabWidth = availableWidth >= 730.dp
+    val tabHeight = maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight + 8.dp)
+    val bottomInset = with(density) {
+        maxOf(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).getBottom(this),
+            WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom).getBottom(this),
+        ).toDp()
+    }
+    val dockHeight = maxOf(62.dp, tabHeight + bottomInset)
+    val selectedContent = Color(0xFFFFDA91)
+    val normalContent = Color(0xFFCFDAE3)
+    Box(
         Modifier.fillMaxWidth().height(dockHeight)
-            .then(
-                if (scene != null) Modifier.workspaceGlass(
-                    scene,
-                    WorkspaceGlassRole.RAIL,
-                    day,
-                    androidx.compose.ui.graphics.RectangleShape,
-                ) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-            )
+            .background(Brush.verticalGradient(listOf(Color(0xFF223547), Color(0xFF142232))))
+            .border(1.dp, Color(0xFFB5C8D8).copy(alpha = .32f))
             .testTag("workspace-bottom-dock"),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
+      Box(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)),
+      ) {
+      Row(
+        Modifier.align(Alignment.BottomCenter)
+            .then(if (fixedTabWidth) Modifier.height(tabHeight) else Modifier.fillMaxWidth().height(tabHeight))
+            .padding(horizontal = if (fixedTabWidth) 0.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         primary.forEach { destination ->
             val selected = destination == current
             Column(
-                Modifier.weight(1f).fillMaxHeight()
+                (if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f)).fillMaxHeight()
                     .selectable(selected = selected, role = Role.Tab) { onSelect(destination) }
                     .testTag("workspace-dock-${destination.name}")
                     .semantics {
                         contentDescription = "${destination.label}. ${destination.description}"
                         this.selected = selected
                     }
-                    .padding(horizontal = Spacing.sm, vertical = 8.dp)
-                    .clip(Radius.shapePill)
+                    .padding(horizontal = Spacing.sm, vertical = 4.dp)
+                    .clip(Radius.shapeMd)
                     .background(
-                        if (selected) selectionAccent.copy(alpha = 0.16f)
+                        if (selected) Color(0xFF38372F)
                         else Color.Transparent,
                     )
                     .padding(horizontal = Spacing.xs),
@@ -1198,7 +1209,7 @@ private fun ControlDeckBottomNavigation(
             }
         }
         Column(
-            Modifier.weight(1f).fillMaxHeight()
+            (if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f)).fillMaxHeight()
                 .selectable(selected = moreSelected, role = Role.Tab, onClick = onOpenMore)
                 .testTag("workspace-more-modules")
                 .semantics {
@@ -1209,10 +1220,10 @@ private fun ControlDeckBottomNavigation(
                     }
                     this.selected = moreSelected
                 }
-                .padding(horizontal = Spacing.sm, vertical = 8.dp)
-                .clip(Radius.shapePill)
+                .padding(horizontal = Spacing.sm, vertical = 4.dp)
+                .clip(Radius.shapeMd)
                 .background(
-                    if (moreSelected) selectionAccent.copy(alpha = 0.16f)
+                    if (moreSelected) Color(0xFF38372F)
                     else Color.Transparent,
                 )
                 .padding(horizontal = Spacing.xs),
@@ -1237,6 +1248,8 @@ private fun ControlDeckBottomNavigation(
                 modifier = Modifier.fillMaxWidth().testTag("workspace-dock-label-More"),
             )
         }
+      }
+      }
     }
 }
 
@@ -1464,6 +1477,7 @@ private fun WorkspaceIdentity(
 private fun WorkspaceHeader(
     destination: Destination,
     employeeName: String,
+    tillOperator: TillOperatorDisplay? = null,
     locationLabel: String,
     connectivityProblem: SyncAvailabilityProblem,
     outboxWorkStatus: OutboxWorkStatus,
@@ -1515,6 +1529,7 @@ private fun WorkspaceHeader(
         val wideUtility = !compact && maxWidth >= 920.dp
         val outboxVisible = !outboxWorkStatus.isClear || syncing
         val wideLayout = workspaceHeaderLayoutPolicy(maxWidth, outboxVisible)
+        val showTillSummary = maxWidth >= 640.dp
         val supportDescription = if (pendingSupportCount > 0) {
             "Help and support. $pendingSupportCount saved request${if (pendingSupportCount == 1) "" else "s"} waiting"
         } else {
@@ -1580,17 +1595,67 @@ private fun WorkspaceHeader(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        destination.label,
-                        color = if (compactGlass) {
-                            workspaceGlassRoleStyle(WorkspaceGlassRole.UTILITY, day).primaryContent
-                        } else MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).testTag("workspace-header-destination-label"),
+                    DCompanyBrandMark(
+                        size = 43.dp,
+                        contentDescription = "D Company",
+                        modifier = Modifier.testTag("workspace-header-brand-mark"),
                     )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        Text(
+                            "D COMPANY",
+                            color = if (compactGlass) {
+                                workspaceGlassRoleStyle(WorkspaceGlassRole.UTILITY, day).primaryContent
+                            } else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "GAMING LOUNGE",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall,
+                            letterSpacing = .8.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    if (showTillSummary) {
+                        Spacer(Modifier.weight(1f))
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                        ) {
+                            Text(
+                                if (tillOperator?.status == TillOperatorStatus.VERIFIED) {
+                                    "Running the till"
+                                } else {
+                                    "Till status"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                            )
+                            Text(
+                                when (tillOperator?.status) {
+                                    TillOperatorStatus.VERIFIED -> tillOperator.verified?.operatorName
+                                        ?.takeIf(String::isNotBlank) ?: "Operator not recorded"
+                                    TillOperatorStatus.NO_SHIFT -> "No open till"
+                                    TillOperatorStatus.STALE -> tillOperator.verified?.operatorName
+                                        ?.takeIf(String::isNotBlank) ?: "Last verified operator"
+                                    TillOperatorStatus.CHECKING -> "Checking till operator…"
+                                    TillOperatorStatus.UNAVAILABLE -> "Till operator unavailable"
+                                    null -> "Till status unavailable"
+                                },
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 HeaderIconAction(
                     icon = Icons.Filled.Search,

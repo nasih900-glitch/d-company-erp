@@ -21,10 +21,10 @@ internal object WorkspaceBackgroundPresets {
         WorkspaceBackgroundPreset(
             id = DefaultId,
             label = "Grand Theft Auto VI",
-            resource = R.drawable.workspace_shared_default,
-            width = 3_840,
-            height = 2_160,
-            contentId = "1cb71c65397fb9337887a052ae3b8ca513878d67157bf911941f586ab8288b60",
+            resource = R.drawable.workspace_gta_original,
+            width = 1_920,
+            height = 1_080,
+            contentId = "e281ec18926442d85c4eb4bb81992eafa9d1d0af28a93e29a69dd03094bbd57b",
             assetType = "Publisher wallpaper",
         ),
         WorkspaceBackgroundPreset(

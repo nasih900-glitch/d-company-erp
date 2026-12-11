@@ -32,7 +32,11 @@ class WorkspaceBackgroundPolicyTest {
         assertEquals(WorkspaceBackgroundPresets.DefaultId, WorkspaceBackgroundPresets.default.id)
         WorkspaceBackgroundPresets.entries.forEach { preset ->
             assertTrue(preset.id.matches(Regex("[a-z0-9_]+")))
-            val dimensions = if (preset.id == WorkspaceBackgroundPresets.VioletGlassId) 1_672 to 941 else 3_840 to 2_160
+            val dimensions = when (preset.id) {
+                WorkspaceBackgroundPresets.DefaultId -> 1_920 to 1_080
+                WorkspaceBackgroundPresets.VioletGlassId -> 1_672 to 941
+                else -> 3_840 to 2_160
+            }
             assertEquals(dimensions, preset.width to preset.height)
             assertTrue(preset.contentId.matches(Regex("[0-9a-f]{64}")))
         }
@@ -249,6 +253,7 @@ class WorkspaceBackgroundPolicyTest {
         val root = projectRoot().resolve("src/main/res/drawable-nodpi")
         val expected = mapOf(
             "workspace_home_default.jpg" to "ce0f12e8b46011eaa69161c031d23d10e545f9b89f2f49a6effb11f34640dcfe",
+            "workspace_gta_original.jpg" to "e281ec18926442d85c4eb4bb81992eafa9d1d0af28a93e29a69dd03094bbd57b",
             "workspace_shared_default.jpg" to "1cb71c65397fb9337887a052ae3b8ca513878d67157bf911941f586ab8288b60",
             "workspace_preset_call_of_duty.jpg" to "9ae6c50c9097a0e48c1c7850a029cddad1bedaa1f42b97851d0cb92508315ef3",
             "workspace_preset_assassins_creed.jpg" to "96564ae5a3b0add567a06e9f319c13e4754e02613fdc1ad8846453f67dd50790",

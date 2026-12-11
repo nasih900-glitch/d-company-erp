@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 internal fun GamingStationArtwork(type: String, modifier: Modifier = Modifier) {
     val kind = remember(type) { stationFilterId(type) }
     val ink = MaterialTheme.colorScheme.onSurface
-    val brand = if (kind == "ps5") ImageBitmap.imageResource(R.drawable.station_ps5_brand) else null
+    val brand = if (kind == "ps5") ImageBitmap.imageResource(R.drawable.station_ps5_original) else null
     val vector = when (kind) {
         "racing" -> Icons.Outlined.Speed
         "streaming" -> Icons.Outlined.LiveTv
@@ -52,11 +52,7 @@ internal fun GamingStationArtwork(type: String, modifier: Modifier = Modifier) {
         val symbolLeft = (size.width - symbolSize) / 2
         val symbolTop = (size.height - symbolSize) / 2
         // Crop the official mark to the PS5 lettering at thumbnail sizes.
-        val logoSource = when {
-            brand == null -> IntSize.Zero
-            compact -> IntSize(506, 125)
-            else -> IntSize(brand.width, brand.height)
-        }
+        val logoSource = if (brand == null) IntSize.Zero else IntSize(brand.width, brand.height)
         val logoSize = if (brand == null) IntSize.Zero else {
             val ratio = logoSource.width.toFloat() / logoSource.height
             val width = minOf(size.width * 0.90f, 145.dp.toPx(), minOf(size.height * 0.55f, 40.dp.toPx()) * ratio)
@@ -73,7 +69,7 @@ internal fun GamingStationArtwork(type: String, modifier: Modifier = Modifier) {
             if (brand != null && logoSize.width > 0 && logoSize.height > 0) {
                 drawImage(
                     image = brand,
-                    srcOffset = if (compact) IntOffset(280, 37) else IntOffset.Zero,
+                    srcOffset = IntOffset.Zero,
                     srcSize = logoSource,
                     dstOffset = IntOffset(
                         ((size.width - logoSize.width) / 2).roundToInt(),
