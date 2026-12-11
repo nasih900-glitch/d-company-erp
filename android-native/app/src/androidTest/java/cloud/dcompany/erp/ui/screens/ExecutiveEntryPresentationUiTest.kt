@@ -193,14 +193,6 @@ class ExecutiveEntryPresentationUiTest {
         }
         compose.onNodeWithTag("workspace-after-fresh-login").assertIsDisplayed()
         assertEquals(listOf(41L), acknowledgements)
-        captureRoot(
-            name = "entry-fresh-login-1280x800",
-            testName = "freshLoginSuccessAcknowledgesExactNonceAndLandsInWorkspace",
-            widthDp = 1_280,
-            heightDp = 800,
-            fontScale = 1.0f,
-            photoExpected = true,
-        )
         assertEquals(listOf(41L), acknowledgements)
     }
 
