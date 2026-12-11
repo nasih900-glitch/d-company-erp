@@ -586,7 +586,7 @@ internal fun LoginWorkspace(
                     }
                     Box(
                         Modifier.fillMaxHeight().width(geometry.artworkZoneWidth.dp)
-                            .align(Alignment.CenterEnd)
+                            .align(Alignment.CenterStart)
                             .testTag("login-photo-zone"),
                     ) {
                         Box(
