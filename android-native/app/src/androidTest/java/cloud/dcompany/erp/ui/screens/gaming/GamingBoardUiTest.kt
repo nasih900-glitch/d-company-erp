@@ -409,8 +409,15 @@ class GamingBoardUiTest {
             }
         }
         compose.onNodeWithText("Guest name (optional · no points)").performTextReplacement("Nora")
-        compose.onNodeWithText("Save new customer").performClick()
-        compose.onNodeWithText("Phone (required)").performTextReplacement("0501234567")
+        // The guest field owns the IME after text replacement.  Dismiss it and
+        // reveal each mode-dependent control before invoking it; otherwise a
+        // physical hosted tap can land on the covered editor while the
+        // semantics action still reports the mode chip as present.
+        Espresso.closeSoftKeyboard()
+        compose.onNodeWithText("Save new customer")
+            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Phone (required)")
+            .performScrollTo().assertIsDisplayed().performTextReplacement("0501234567")
         compose.onNodeWithContentDescription("POS. Take orders and payments").performClick()
         compose.runOnIdle { session.value = session.value.copy(id = "player-session-b") }
         compose.onNodeWithContentDescription("Gaming. Manage stations and sessions").performClick()
