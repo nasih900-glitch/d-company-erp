@@ -868,7 +868,13 @@ private fun ExecutiveNavigationRail(
                     Text(
                         "GAMING LOUNGE",
                         modifier = Modifier.fillMaxWidth().testTag("workspace-rail-brand-lounge"),
-                        color = if (homeFinish) finish.gold else MaterialTheme.colorScheme.primary,
+                        color = if (compactGlass && day) {
+                            workspaceGlassRoleStyle(WorkspaceGlassRole.UTILITY, day).secondaryContent
+                        } else if (homeFinish) {
+                            finish.gold
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                         style = if (homeFinish) ExecutiveHomeType.ShortcutMeta
                         else MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         letterSpacing = 0.7.sp,
@@ -1615,7 +1621,11 @@ private fun WorkspaceHeader(
                         )
                         Text(
                             "GAMING LOUNGE",
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (compactGlass && day) {
+                                workspaceGlassRoleStyle(WorkspaceGlassRole.UTILITY, day).secondaryContent
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             letterSpacing = .8.sp,
                             maxLines = 1,

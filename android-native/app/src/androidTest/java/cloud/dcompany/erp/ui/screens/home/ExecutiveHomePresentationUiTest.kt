@@ -6,7 +6,11 @@ import android.graphics.Rect
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -310,6 +314,7 @@ class ExecutiveHomePresentationUiTest {
             heightDp = 746,
             state = populatedState(),
             reviewFixtureLabel = reviewLabel,
+            heightAlreadySafe = true,
         )
         capture("home-shell-review-safe-1280x746", 1_280, 746, 1f)
 
@@ -874,6 +879,7 @@ class ExecutiveHomePresentationUiTest {
         employeeName: String = "Nasih Mohammed with a deliberately long operator name",
         appearance: AppearancePreference = AppearancePreference.Night,
         reviewFixtureLabel: String? = null,
+        heightAlreadySafe: Boolean = false,
         onRetry: () -> Unit = {},
         onNavigate: (Destination) -> Unit = {},
     ) {
@@ -883,7 +889,15 @@ class ExecutiveHomePresentationUiTest {
             CompositionLocalProvider(LocalDensity provides Density(host.density, fontScale)) {
                 DCompanyTheme(appearance) {
                     Surface(color = MaterialTheme.colorScheme.background) {
-                        Box(Modifier.width(widthDp.dp).height(heightDp.dp)) {
+                        Box(
+                            Modifier.width(widthDp.dp).height(heightDp.dp).then(
+                                if (heightAlreadySafe) {
+                                    Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        ) {
                             WorkspaceScaffold(
                                 destinations = activeDestinations,
                                 currentDestination = Destination.Dashboard,

@@ -334,6 +334,8 @@ class PosGlassUiTest {
             "recomposed compact search",
             viewportTag = "pos-catalog",
         ).assertIsFocused()
+        closeSoftKeyboard()
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Add Product 01, 10.00, Drinks to the current order")
             .assertIsDisplayed()
         val cash = assertFullTarget(

@@ -1297,11 +1297,10 @@ class WorkspaceScaffoldUiTest {
                 "workspace-dock-label-$label", useUnmergedTree = true,
             )
         } + listOf(
-            "appearance-label" to if (destination == Destination.Dashboard) {
-                compose.onNodeWithTag("workspace-appearance-label", useUnmergedTree = true)
-            } else {
-                compose.onNodeWithText(appearance.name, useUnmergedTree = true)
-            },
+            "appearance-label" to compose.onNode(
+                hasText(appearance.name) and hasAnyAncestor(hasTestTag("workspace-day-night-toggle")),
+                useUnmergedTree = true,
+            ),
         )
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         try {
@@ -1312,12 +1311,23 @@ class WorkspaceScaffoldUiTest {
                 assertEquals(1, layouts.size)
                 val foreground = layouts.single().layoutInput.style.color.toArgb()
                 // The solid scene fixture makes this clear strip beside the text its actual backing.
-                val surface = if (tag == "appearance-label") {
-                    bitmap.getPixel(bounds.center.x.roundToInt(), (bounds.top - 2f).roundToInt())
-                } else {
-                    bitmap.getPixel((bounds.right - 2f).roundToInt(), bounds.center.y.roundToInt())
+                val surface = when (tag) {
+                    "appearance-label" -> bitmap.getPixel(
+                        bounds.center.x.roundToInt(),
+                        (bounds.top - 2f).roundToInt(),
+                    )
+                    "workspace-header-brand-lounge" -> bitmap.getPixel(
+                        bounds.center.x.roundToInt(),
+                        (bounds.bottom + 1f).roundToInt(),
+                    )
+                    else -> bitmap.getPixel((bounds.right - 2f).roundToInt(), bounds.center.y.roundToInt())
                 }
-                assertTrue("$tag must retain 4.8:1 body-text contrast", contrastRatio(foreground, surface) >= 4.8)
+                val ratio = contrastRatio(foreground, surface)
+                assertTrue(
+                    "$tag must retain 4.8:1 body-text contrast (ratio=$ratio " +
+                        "foreground=${Integer.toHexString(foreground)} surface=${Integer.toHexString(surface)})",
+                    ratio >= 4.8,
+                )
             }
         } finally {
             bitmap.recycle()
