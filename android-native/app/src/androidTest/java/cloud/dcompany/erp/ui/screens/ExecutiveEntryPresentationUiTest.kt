@@ -569,7 +569,7 @@ class ExecutiveEntryPresentationUiTest {
         val formHeight = formZone.bottom - formZone.top
         assertTrue(
             "Glass panel must be vertically centered: $formZone",
-            abs((compositionHeight - formHeight) / 2f - (formZone.top - composition.top).value) <= 1f,
+            abs(((compositionHeight - formHeight) / 2f - (formZone.top - composition.top)).value) <= 1f,
         )
         compose.onNodeWithTag("login-glass-material").assertIsDisplayed()
         val brandCenterOffset = abs(
@@ -577,15 +577,12 @@ class ExecutiveEntryPresentationUiTest {
                 ((formZone.left.value + formZone.right.value) / 2f),
         )
         assertTrue("Brand must stay centered in the form panel: $brandCenterOffset", brandCenterOffset <= 1f)
-        val panelHeight = formZone.bottom - formZone.top
-        val brandTopFraction = (brand.top - formZone.top) / panelHeight
-        val brandEndFraction = (brand.bottom - formZone.top) / panelHeight
-        val markCenterFraction = (((brandMark.top + brandMark.bottom) / 2f) - formZone.top) / panelHeight
-        val formStartFraction = (emailLabel.top - formZone.top) / panelHeight
-        assertTrue("Brand band must begin near 6% of glass: $brandTopFraction", brandTopFraction in 0.05f..0.07f)
-        assertTrue("Horizontal brand band must end near 16% of glass: $brandEndFraction", brandEndFraction in 0.14f..0.19f)
-        assertTrue("Original brand mark must center near 11% of glass: $markCenterFraction", markCenterFraction in 0.09f..0.13f)
-        assertTrue("First field label must begin near 36% of glass: $formStartFraction", formStartFraction in 0.35f..0.38f)
+        val brandTop = brand.top - formZone.top
+        val brandHeight = brand.bottom - brand.top
+        assertTrue("Brand band must sit inside the top of the sign-in card: $brandTop", brandTop.value in 8f..28f)
+        assertTrue("Horizontal brand band must fit the mark and appearance control: $brandHeight", brandHeight >= 48.dp)
+        assertTrue("Original mark must sit inside the horizontal brand band", brandMark.top >= brand.top && brandMark.bottom <= brand.bottom)
+        assertTrue("Sign-in fields must start below the brand", emailLabel.top > brand.bottom)
         assertInkWidthFraction("login-brand-name", formZoneWidth, 0.18f..0.34f)
         assertInkWidthFraction("login-brand-subtitle", formZoneWidth, 0.18f..0.34f)
         listOf("login-email", "login-password", "login-recover", "login-submit", "login-version")

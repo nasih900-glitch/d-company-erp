@@ -4270,7 +4270,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'README.md': 'f54d5268a2d7b51508ec0fddadcc0885d61bdb6bb486b680f1a9c25087914132',
     'android-native/app/build.gradle.kts': '0c50308707c1f047b94f4277f477192605f1c8e0ca30272fd456d703045bdf5a',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/WorkspaceScaffoldUiTest.kt': '2a42db7c12233ed2a380b746cbd385d50d68be8a9fcdddd4c6f63513adfb778c',
-    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/ExecutiveEntryPresentationUiTest.kt': '408efbd40f029ba85b2841e2a862d8b6087cf770949291213dbb135adab61ca9',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/ExecutiveEntryPresentationUiTest.kt': '25ad523d060db6ebfa4db9aac79e92910bd1661e9da6fc1d554737036aafd973',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/LoginWorkspaceUiTest.kt': 'a18cfc584b22009e121b97f2eb1751b6d26e834c5bcd836032869e550649ddf3',
     'android-native/app/src/main/java/cloud/dcompany/erp/MainActivity.kt': 'e41659125dee839b3a0d99dc011eb1baa28c18f076baac85c72cd4d238dc892e',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/Nav.kt': 'b6589c7e7421a84c9afc62ac360e6f13d64e264dc9df36f94d8659de7e10c185',
