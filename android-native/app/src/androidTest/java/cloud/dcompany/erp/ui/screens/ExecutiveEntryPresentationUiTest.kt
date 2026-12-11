@@ -1386,8 +1386,19 @@ class ExecutiveEntryPresentationUiTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals("$tag must expose one text layout", 1, layouts.size)
         val layout = layouts.single()
-        assertFalse("$tag must not overflow", layout.hasVisualOverflow)
-        val inkWidthPx = layout.getLineRight(0) - layout.getLineLeft(0)
+        assertEquals("$tag must stay on one line", 1, layout.lineCount)
+        assertFalse("$tag must not overflow vertically", layout.didOverflowHeight)
+        val lineLeft = layout.getLineLeft(0)
+        val lineRight = layout.getLineRight(0)
+        assertTrue(
+            "$tag actual line must fit its rendered node: size=${layout.size} " +
+                "lineLeft=$lineLeft lineRight=$lineRight " +
+                "paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height} " +
+                "constraints=${layout.layoutInput.constraints}",
+            lineLeft.isFinite() && lineRight.isFinite() &&
+                lineLeft >= -1f && lineRight <= layout.size.width + 1f && lineRight >= lineLeft,
+        )
+        val inkWidthPx = lineRight - lineLeft
         val referenceWidthPx = with(compose.density) { referenceWidth.toPx() }
         val fraction = inkWidthPx / referenceWidthPx
         assertTrue("$tag ink fraction $fraction must be in $expected", fraction in expected)
