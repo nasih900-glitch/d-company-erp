@@ -990,7 +990,7 @@ private fun LoginForm(
                 contentColor = LoginMutedText,
                 disabledContentColor = LoginMutedText.copy(alpha = 0.72f),
             ),
-            modifier = Modifier.fillMaxWidth().heightIn(min = if (wide) 36.dp else 48.dp).testTag("login-recover"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("login-recover"),
         ) {
             Text(
                 "Forgot password?",

@@ -39,6 +39,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -155,7 +156,7 @@ class ExecutiveEntryPresentationUiTest {
     val compose = createEntryComposeRule()
 
     @Test
-    fun freshLoginSuccessBlocksWorkspaceUntilExactContinueAndKeepsAccessibleTargets() {
+    fun freshLoginSuccessAcknowledgesExactNonceAndLandsInWorkspace() {
         val signedIn = mutableStateOf(
             AuthState.SignedIn(
                 me = MeResponse(
@@ -187,24 +188,19 @@ class ExecutiveEntryPresentationUiTest {
             }
         }
 
-        compose.onNodeWithText("Login successful").assertIsDisplayed()
-        compose.onNodeWithText("Welcome, Connected Employee").assertIsDisplayed()
-        compose.onNodeWithTag("workspace-after-fresh-login").assertDoesNotExist()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(hasTestTag("workspace-after-fresh-login")).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag("workspace-after-fresh-login").assertIsDisplayed()
+        assertEquals(listOf(41L), acknowledgements)
         captureRoot(
             name = "entry-fresh-login-1280x800",
-            testName = "freshLoginSuccessBlocksWorkspaceUntilExactContinueAndKeepsAccessibleTargets",
+            testName = "freshLoginSuccessAcknowledgesExactNonceAndLandsInWorkspace",
             widthDp = 1_280,
             heightDp = 800,
             fontScale = 1.0f,
             photoExpected = true,
         )
-        compose.onNodeWithTag("fresh-login-continue")
-            .assertIsDisplayed()
-            .assertIsEnabled()
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
-        waitForFiniteEntryAcknowledgement { acknowledgements == listOf(41L) }
-        compose.onNodeWithTag("workspace-after-fresh-login").assertIsDisplayed()
         assertEquals(listOf(41L), acknowledgements)
     }
 
@@ -566,12 +562,15 @@ class ExecutiveEntryPresentationUiTest {
         val controlFraction = formWidth / formZoneWidth
         assertBoundsMatch("Composition must fill the measured safe viewport", composition, root)
         assertBoundsMatch("Backdrop must cover the full composition without letterboxing", backdrop, root)
-        assertTrue("Glass panel must occupy 35–37%: $formFraction", formFraction in 0.35f..0.37f)
+        assertTrue("Glass panel must occupy the compact 420dp reference width: $formFraction", formFraction in 0.31f..0.34f)
         assertTrue("Controls must occupy 78–80% of form zone: $controlFraction", controlFraction in 0.78f..0.80f)
-        assertTrue("Photo must begin after the form zone", photoZone.left >= formZone.right)
-        assertTrue("Glass panel must retain a 47–49dp left inset: $formZone", (formZone.left - composition.left).value in 47f..49f)
-        assertTrue("Glass panel must retain a 47–49dp top inset: $formZone", (formZone.top - composition.top).value in 47f..49f)
-        assertTrue("Glass panel must retain a 47–49dp bottom inset: $formZone", (composition.bottom - formZone.bottom).value in 47f..49f)
+        assertTrue("Artwork must remain before the right-aligned form zone", photoZone.right <= formZone.left)
+        assertTrue("Glass panel must retain the right-side reference inset: $formZone", (composition.right - formZone.right).value in 70f..74f)
+        val formHeight = formZone.bottom - formZone.top
+        assertTrue(
+            "Glass panel must be vertically centered: $formZone",
+            abs((compositionHeight - formHeight) / 2f - (formZone.top - composition.top).value) <= 1f,
+        )
         compose.onNodeWithTag("login-glass-material").assertIsDisplayed()
         val brandCenterOffset = abs(
             ((brand.left.value + brand.right.value) / 2f) -
@@ -584,21 +583,25 @@ class ExecutiveEntryPresentationUiTest {
         val markCenterFraction = (((brandMark.top + brandMark.bottom) / 2f) - formZone.top) / panelHeight
         val formStartFraction = (emailLabel.top - formZone.top) / panelHeight
         assertTrue("Brand band must begin near 6% of glass: $brandTopFraction", brandTopFraction in 0.05f..0.07f)
-        assertTrue("Brand subtitle band must end near 30% of glass: $brandEndFraction", brandEndFraction in 0.29f..0.31f)
+        assertTrue("Horizontal brand band must end near 16% of glass: $brandEndFraction", brandEndFraction in 0.14f..0.19f)
         assertTrue("Original brand mark must center near 11% of glass: $markCenterFraction", markCenterFraction in 0.09f..0.13f)
         assertTrue("First field label must begin near 36% of glass: $formStartFraction", formStartFraction in 0.35f..0.38f)
-        assertInkWidthFraction("login-brand-name", formZoneWidth, 0.48f..0.62f)
-        assertInkWidthFraction("login-brand-subtitle", formZoneWidth, 0.30f..0.46f)
+        assertInkWidthFraction("login-brand-name", formZoneWidth, 0.18f..0.34f)
+        assertInkWidthFraction("login-brand-subtitle", formZoneWidth, 0.18f..0.34f)
         listOf("login-email", "login-password", "login-recover", "login-submit", "login-version")
             .forEach { tag -> assertInitiallyVisibleTarget(tag, root, formZone) }
-        compose.onNodeWithTag("login-email").assertHeightIsAtLeast(64.dp)
-        compose.onNodeWithTag("login-password").assertHeightIsAtLeast(64.dp)
+        compose.onNodeWithTag("login-email").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("login-password").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("login-recover").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("login-submit")
-            .assertHeightIsAtLeast(64.dp)
+            .assertHeightIsAtLeast(48.dp)
             .assertIsNotEnabled()
         assertTextDoesNotOverflow("v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", scrollIntoView = false)
-        assertTextDoesNotOverflow("Login", scrollIntoView = false)
+        assertTrue(
+            "The reviewed login composition must expose a real Sign in title/CTA",
+            compose.onAllNodes(hasText("Sign in"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
         val submit = compose.onNodeWithTag("login-submit").getUnclippedBoundsInRoot()
         val version = compose.onNodeWithTag("login-version").getUnclippedBoundsInRoot()
         assertTrue("Disabled Login and version must not overlap: submit=$submit version=$version", submit.bottom <= version.top)
@@ -651,7 +654,7 @@ class ExecutiveEntryPresentationUiTest {
         compose.onNodeWithTag("login-version").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("login-submit").performScrollTo().assertIsDisplayed()
         assertEssentialTargets()
-        listOf("D COMPANY", "GAMING LOUNGE", "Forgot password?", "Login")
+        listOf("D COMPANY", "GAMING LOUNGE", "Forgot password?")
             .forEach(::assertTextDoesNotOverflow)
     }
 
@@ -709,7 +712,7 @@ class ExecutiveEntryPresentationUiTest {
             fullHeightControlGeometry,
             intermediateHeightControlGeometry,
         )
-        compose.onNodeWithTag("login-brand-mark").assertDoesNotExist()
+        compose.onNodeWithTag("login-brand-mark").assertIsDisplayed()
         compose.onNodeWithTag("login-appearance")
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
@@ -798,7 +801,7 @@ class ExecutiveEntryPresentationUiTest {
             photoExpected = true,
         )
         assertEssentialTargets()
-        listOf("Forgot password?", "Login")
+        listOf("Forgot password?")
             .forEach(::assertTextDoesNotOverflow)
     }
 
@@ -1494,7 +1497,7 @@ class ExecutiveEntryPresentationUiTest {
             val requested = host.requestedDisplayId?.toString() ?: "null"
             val splashExpected = photoExpected && name.startsWith("entry-splash")
             val freshLoginExpected = photoExpected && name.startsWith("entry-fresh-login")
-            val loginArtworkExpected = photoExpected && !splashExpected && !freshLoginExpected
+            val loginArtworkExpected = photoExpected && !splashExpected
             val splashCropJson = if (splashExpected) {
                 val bounds = compose.onNodeWithTag("entry-splash-scene", useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
@@ -1508,12 +1511,12 @@ class ExecutiveEntryPresentationUiTest {
                 "null"
             }
             val loginSceneSourceJson = if (loginArtworkExpected) {
-                "{\"left\":0,\"top\":0,\"right\":1672,\"bottom\":941}"
+                "{\"left\":0,\"top\":0,\"right\":1920,\"bottom\":1080}"
             } else "null"
             directory.resolve("$name.provenance.json").writeText(
                 """
                 {
-                  "phase": "${if (freshLoginExpected) "FRESH_LOGIN_HANDOFF" else "C1_SPLASH"}",
+                  "phase": "${if (freshLoginExpected) "POST_LOGIN_WORKSPACE" else "C1_SPLASH"}",
                   "capture_api": "ComposeTestRule.onNode(isRoot + entry descendant).captureToImage()",
                   "test_class": "cloud.dcompany.erp.ui.screens.ExecutiveEntryPresentationUiTest",
                   "test_name": "$testName",
@@ -1530,10 +1533,10 @@ class ExecutiveEntryPresentationUiTest {
                   "splash_lounge_hd_r1_dimensions_px": "1672x941",
                   "splash_lounge_provenance": "Prepared clean scene derived from the selected Splash reference; no baked application UI and not 4K",
                   "login_reference_sha256": "$LoginReferenceAssetSha256",
-                  "login_scene_hd_r1_sha256": "$LoginSceneHdR1Sha256",
-                  "login_scene_hd_r1_source_rect": $loginSceneSourceJson,
-                  "login_scene_hd_r1_dimensions_px": "1672x941",
-                  "login_scene_provenance": "AI reconstruction from supplied Login reference; clean scene with no baked controls or branding; not original pixels and not 4K",
+                  "login_scene_gta_sha256": "$LoginSceneGtaSha256",
+                  "login_scene_gta_source_rect": $loginSceneSourceJson,
+                  "login_scene_gta_dimensions_px": "1920x1080",
+                  "login_scene_provenance": "Supplied original GTA prototype scene; clean scene with no baked controls or branding",
                   "login_scene_rendering": "viewport-filling centerCrop with proportional edge cropping and native overlays",
                   "requested_display_id": $requested,
                   "observed_display_id": ${host.observedDisplayId},

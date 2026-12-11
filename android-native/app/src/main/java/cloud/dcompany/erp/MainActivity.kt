@@ -419,23 +419,29 @@ private fun AppRoot(
 
     when (val update = compatibilityState) {
         is ClientCompatibilityState.UpdateRequired -> {
-            RequiredUpdateScreen(
-                notice = update.notice,
-                updateState = appUpdateState,
-                outboxWorkStatus = outboxWorkStatus,
-                onDownload = { appUpdate.download(update.notice) },
-                onCancelDownload = appUpdate::cancel,
-                onDiscardDownload = appUpdate::discard,
-                onOpenUpdateLink = onOpenUpdateLink,
-                onInstall = {
-                    appUpdate.verifiedFile(update.notice)?.let { file ->
-                        appUpdate.installerLaunchResult(
-                            update.notice,
-                            onInstallVerifiedUpdate(file),
-                        )
-                    }
-                },
-            )
+            Box(
+                Modifier.fillMaxSize().windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
+                ),
+            ) {
+                RequiredUpdateScreen(
+                    notice = update.notice,
+                    updateState = appUpdateState,
+                    outboxWorkStatus = outboxWorkStatus,
+                    onDownload = { appUpdate.download(update.notice) },
+                    onCancelDownload = appUpdate::cancel,
+                    onDiscardDownload = appUpdate::discard,
+                    onOpenUpdateLink = onOpenUpdateLink,
+                    onInstall = {
+                        appUpdate.verifiedFile(update.notice)?.let { file ->
+                            appUpdate.installerLaunchResult(
+                                update.notice,
+                                onInstallVerifiedUpdate(file),
+                            )
+                        }
+                    },
+                )
+            }
             return
         }
 
@@ -515,6 +521,15 @@ private fun AppRoot(
         }
     }
 
+    // The authenticated workspace owns its own route/dock inset policy. Every
+    // non-workspace auth surface retains the bottom safe inset at this shell.
+    Box(
+        Modifier.fillMaxSize().then(
+            if (state !is AuthState.SignedIn) {
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            } else Modifier,
+        ),
+    ) {
     when (val s = state) {
         is AuthState.Loading -> ExecutiveEntrySplash()
 
@@ -1438,6 +1453,7 @@ private fun AppRoot(
 
             }
         }
+    }
     }
 
     val recoveryState by androidx.compose.runtime.rememberUpdatedState(state)

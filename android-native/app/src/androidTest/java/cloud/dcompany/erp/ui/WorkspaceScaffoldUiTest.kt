@@ -1266,7 +1266,7 @@ class WorkspaceScaffoldUiTest {
     ) {
         assertFullyInsideRoot("workspace-header")
         assertFullyInsideRoot("workspace-bottom-dock")
-        val labels = listOf("Gaming", "Pos", "Shift", "Customers", "More")
+        val labels = listOf("Gaming", "Pos", "Shift", "More")
         labels.forEach { destination ->
             val control = if (destination == "More") "workspace-more-modules" else "workspace-dock-$destination"
             compose.onNodeWithTag(control).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
@@ -1691,7 +1691,7 @@ class WorkspaceScaffoldUiTest {
             .assertWidthIsAtLeast(48.dp)
         assertFullyInsideRoot("workspace-header-identity")
 
-        listOf("Gaming", "Pos", "Shift", "Customers").forEach { destination ->
+        listOf("Gaming", "Pos", "Shift").forEach { destination ->
             compose.onNodeWithTag("workspace-dock-$destination")
                 .assertIsDisplayed()
                 .assertHeightIsAtLeast(48.dp)
@@ -1723,7 +1723,8 @@ class WorkspaceScaffoldUiTest {
         )
         compose.onNodeWithText("Close").performClick()
 
-        compose.onNodeWithTag("workspace-dock-Customers").performTouchInput { click() }
+        compose.onNodeWithTag("workspace-more-modules").performTouchInput { click() }
+        compose.onNodeWithTag("workspace-destination-Customers").performTouchInput { click() }
         compose.onNodeWithText("Customers count 0").assertIsDisplayed()
         assertFullyInsideRoot("increment-Customers")
     }

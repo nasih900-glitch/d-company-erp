@@ -208,7 +208,7 @@ class ExecutiveEntryPresentationTest {
     @Test
     fun `original GTA login scene identity matches the bundled source`() {
         val image = projectRoot().resolve("src/main/res/drawable-nodpi/workspace_gta_original.jpg")
-        val digest = MessageDigest.getInstance("SHA-256").digest(image.readBytes())
+        val digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(image))
             .joinToString("") { byte -> "%02x".format(byte) }
         assertEquals(LoginSceneGtaSha256, digest)
     }

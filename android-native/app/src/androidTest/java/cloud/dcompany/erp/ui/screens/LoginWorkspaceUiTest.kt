@@ -364,7 +364,7 @@ class LoginWorkspaceUiTest {
         compose.onNodeWithText("Reset password").assertIsDisplayed()
         compose.onNodeWithText("Login email").assertIsDisplayed()
         compose.onNodeWithTag("login-scene-glass-ready-workspace").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(LoginSceneHdR1Sha256, observedSceneContentId) }
+        compose.runOnIdle { assertEquals(LoginSceneGtaSha256, observedSceneContentId) }
     }
 
     private fun capture(name: String, tag: String? = null) {
