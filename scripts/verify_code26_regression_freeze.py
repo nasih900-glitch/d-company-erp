@@ -4275,7 +4275,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/LoginWorkspaceUiTest.kt': 'a18cfc584b22009e121b97f2eb1751b6d26e834c5bcd836032869e550649ddf3',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosGlassUiTest.kt': '5a7a553efe5d378161b708e2d996d40221ae19ecd6a8d650629eaa7f94411183',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingBoardUiTest.kt': 'e239ded5861b0df38a7ba5df3b5ec76a5335ea535c8a60f0da0bf5e9e69185e6',
-    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomePresentationUiTest.kt': 'b4050b7b54126b3cddc7e2bcbbb9bb0c6543aee155c2f3c46d3b5015df462646',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomePresentationUiTest.kt': 'bf0a842c7a32bf1e78bde49fdad9cb97313f3f54d6f21859a27c9e32e0c4d836',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/theme/WorkspaceGlassUiTest.kt': '173162faaf4091592f0e68cec240a3a0acddd4f67137f5e90d3188c4a6591bff',
     'android-native/app/src/main/java/cloud/dcompany/erp/MainActivity.kt': 'e41659125dee839b3a0d99dc011eb1baa28c18f076baac85c72cd4d238dc892e',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/Nav.kt': '6d4d200a809642a0c75170947a03e3187404d12dcac8c21cf2475c461f42c6e6',
