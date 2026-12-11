@@ -71,9 +71,9 @@ data class BrandPalette(
 )
 
 internal val NightPalette = BrandPalette(
-    Background = Color(0xFF101924), BackgroundSecondary = Color(0xFF142232),
-    Surface = Color(0xFF111C29), SurfaceRaised = Color(0xFF223345),
-    SurfaceHover = Color(0xFF293D50), SurfaceOverlay = Color(0xFF243341),
+    Background = Color(0xFF101924), BackgroundSecondary = Color(0xFF111C29),
+    Surface = Color(0xFF142232), SurfaceRaised = Color(0xFF223345),
+    SurfaceHover = Color(0xFF243341), SurfaceOverlay = Color(0xFF293D50),
     Gold = Color(0xFFF4C763), BrandAccent = Color(0xFFC6A15B),
     GoldBright = Color(0xFFF8CF75), GoldMuted = Color(0xFFC9AA68),
     Foreground = Color(0xFFF5F6F8), ForegroundMuted = Color(0xFFBBCAD5),

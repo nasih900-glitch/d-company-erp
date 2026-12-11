@@ -65,7 +65,7 @@ class PremiumFoundationContractTest {
 
         val nativeNightColors = read("src/main/res/values-night/colors.xml")
         assertTrue("Day launch must match the Android Compose background", "#F7F7F7" in nativeColors)
-        assertTrue("Night launch must match the Android Compose background", "#080E17" in nativeNightColors)
+        assertTrue("Night launch must match the Android Compose background", "#101924" in nativeNightColors)
         assertFalse("linearGradient" in theme)
         assertFalse("verticalGradient" in theme)
         assertFalse("GoldSheen" in theme)
@@ -77,7 +77,7 @@ class PremiumFoundationContractTest {
     fun `target tablet shell keeps approved wide proportions`() {
         assertTrue(usesExecutiveNavigationRail(1280.dp, 800.dp))
         assertEquals(184.dp, ExecutiveSidebarWidth)
-        assertEquals(56.dp, ExecutiveUtilityHeight)
+        assertEquals(62.dp, ExecutiveUtilityHeight)
     }
 
     private fun read(relativePath: String): String =

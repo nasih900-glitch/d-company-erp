@@ -68,7 +68,7 @@ class ExecutiveEntryPresentationTest {
         assertEquals(420f, geometry.formZoneWidth, 0.01f)
         assertEquals(0.615625f, geometry.artworkZoneWidth / geometry.compositionWidth, 0.001f)
         assertEquals(0.79f, geometry.controlWidth / geometry.formZoneWidth, 0.001f)
-        assertEquals(28f, geometry.brandTop, 0.01f)
+        assertEquals(8f, geometry.brandTop, 0.01f)
         assertEquals(52f, geometry.brandHeight, 0.01f)
         assertEquals(104f, geometry.formTop, 0.001f)
         assertFalse(geometry.condensedForIme)

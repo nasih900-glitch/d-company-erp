@@ -36,8 +36,20 @@ class AndroidInteractionContractTest {
             ).containsMatchIn(activity),
         )
         assertTrue(
-            "Only the interactive workspace should be inset clear of system bars",
-            "Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)" in activity,
+            "The root must preserve top and horizontal safe insets while the dock paints through bottom",
+            "WindowInsets.safeDrawing.only(" in activity &&
+                "WindowInsetsSides.Top + WindowInsetsSides.Horizontal" in activity,
+        )
+        assertTrue(
+            "Non-workspace auth and update surfaces must retain the bottom safe inset",
+            "WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)" in activity,
+        )
+        val navigation = read(
+            projectRoot().resolve("src/main/java/cloud/dcompany/erp/ui/Nav.kt"),
+        )
+        assertTrue(
+            "Dock controls must consume the mandatory bottom gesture inset",
+            "WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)" in navigation,
         )
     }
 

@@ -13,7 +13,7 @@ class WorkspaceShellPolicyTest {
     fun `1280 by 800 landscape workspace uses the approved rail`() {
         assertTrue(usesExecutiveNavigationRail(1280.dp, 800.dp))
         assertEquals(184.dp, ExecutiveSidebarWidth)
-        assertEquals(56.dp, ExecutiveUtilityHeight)
+        assertEquals(62.dp, ExecutiveUtilityHeight)
     }
 
     @Test
