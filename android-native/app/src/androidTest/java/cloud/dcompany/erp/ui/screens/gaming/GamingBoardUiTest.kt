@@ -1,5 +1,13 @@
 package cloud.dcompany.erp.ui.screens.gaming
 
+import cloud.dcompany.erp.ui.TillOperatorStatus
+
+import cloud.dcompany.erp.ui.TillOperatorDisplay
+
+import cloud.dcompany.erp.ui.ReviewLayoutSnapshot
+
+import cloud.dcompany.erp.ui.ReviewLayoutController
+
 import android.app.Activity
 import android.app.AlarmManager
 import android.content.Intent
@@ -2637,6 +2645,95 @@ class GamingBoardUiTest {
         endedAmount.assertIsDisplayed()
         compose.onNodeWithText("Booked session 80.00").assertDoesNotExist()
         compose.onNodeWithText("260.00").assertDoesNotExist()
+    }
+
+    @Test
+    fun shortLandscapeFloorTapRevealsWholeDialCustomerAndStartWithoutSwiping() {
+        val stations = (1..3).map { Station("ps5-$it", "PS5-$it", "PS5 Station $it", "ps5", 12_000) }
+        val state = GamingUiState(
+            catalogueLoaded = true, stations = stations,
+            packages = listOf(
+                GamingPackage("single-30", "single-30", "ps5", variant = "single", kind = "base",
+                    name = "Single 30", durationMinutes = 30, priceMinor = 8_000),
+                GamingPackage("dual-30", "dual-30", "ps5", variant = "dual", includedPlayers = 2,
+                    maxPlayers = 4, kind = "base", name = "Dual 30", durationMinutes = 30, priceMinor = 10_000),
+            ),
+            everSynced = true, refreshing = false, activeShiftId = "fixture-shift",
+            activeShiftServerConfirmed = true, online = true,
+        )
+        var mutations = 0
+        compose.setContent {
+            val density = LocalDensity.current
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                screenWidthDp = 960; screenHeightDp = 600; orientation = Configuration.ORIENTATION_LANDSCAPE
+            }
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalDensity provides Density(density.density, 1f),
+            ) {
+                DCompanyTheme(AppearancePreference.Night) {
+                    val selected = remember { mutableStateOf<String?>(null) }
+                    val detail = remember { mutableStateOf(false) }
+                    val layout = remember {
+                        ReviewLayoutController(ReviewLayoutSnapshot(locked = true, useBottomDock = true)) {}
+                    }
+                    Box(Modifier.width(960.dp).height(600.dp).testTag("short-floor-workspace")) {
+                        WorkspaceScaffold(
+                            destinations = listOf(Destination.Gaming, Destination.Pos, Destination.Shift),
+                            currentDestination = Destination.Gaming, employeeName = "Fixture cashier",
+                            locationLabel = "Fixture branch", connectivityProblem = SyncAvailabilityProblem.NONE,
+                            outboxWorkStatus = OutboxWorkStatus(), syncing = false, canChangeTill = false,
+                            tillOperator = TillOperatorDisplay("Fixture cashier", TillOperatorStatus.STALE),
+                            onOpenSupport = {}, onChangeTill = {}, onSignOut = {}, reviewLayout = layout,
+                        ) { _, _ ->
+                            GamingCommandWorkspace(
+                                state = state, access = GamingAccess(canManageSessions = true),
+                                filters = listOf(StationFilter("all", "All")), selectedFilter = "all",
+                                visibleStations = stations, selectedStationId = selected.value,
+                                showDetail = detail.value, focusStationId = null, focusRequested = false,
+                                startTerminalBlockMessage = null, wallClock = remember { mutableLongStateOf(0L) },
+                                attentionCount = 0, onSelectFilter = {},
+                                onSelectStation = { selected.value = it; detail.value = true },
+                                onBackToBoard = { detail.value = false }, onOpenAttention = {}, onRefresh = {},
+                                onStart = {}, onConfirmStart = { _, _, _, _, _, _, _, _ -> mutations++ },
+                                onStop = { _, _ -> mutations++ }, onSend = {}, onCancelUnbilled = {},
+                                onExtendTimer = {}, onExtendPackage = { _, _ -> }, onTransfer = {},
+                                onPauseResume = {}, onReconcile = {}, onRepairBilling = {},
+                                onResolveLegacyStart = {}, onDiscardPackageExtension = {}, onAddItems = {},
+                                onVoidAddon = { _, _ -> }, onReviewRejectedAddon = {}, onManageParticipants = {},
+                                reviewLayout = layout, floorOrder = stations.map(Station::id), floorVisible = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("gaming-station-floor").assertIsDisplayed()
+        compose.onNodeWithTag("gaming-station-ps5-1").performClick()
+        val dial = compose.onNodeWithContentDescription("Session duration dial")
+        val search = compose.onNodeWithContentDescription("Search saved customers by name or phone")
+        val startAction = compose.onNodeWithTag("gaming-start-action")
+        fun completelyVisible(): Boolean = runCatching {
+            val viewports = listOf("short-floor-workspace", "gaming-station-board", "gaming-control-pane").map {
+                compose.onNodeWithTag(it).getUnclippedBoundsInRoot()
+            }
+            val top = viewports.maxOf { it.top }
+            val bottom = viewports.minOf { it.bottom }
+            val left = viewports.maxOf { it.left }
+            val right = viewports.minOf { it.right }
+            listOf(dial, search, startAction).all { node ->
+                val bounds = node.getUnclippedBoundsInRoot()
+                bounds.top >= top - 1.dp && bounds.bottom <= bottom + 1.dp &&
+                    bounds.left >= left - 1.dp && bounds.right <= right + 1.dp
+            }
+        }.getOrDefault(false)
+        compose.waitUntil(5_000) { completelyVisible() }
+        dial.assertIsDisplayed()
+        search.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        startAction.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.runOnIdle { assertEquals(0, mutations) }
+        compose.onNodeWithTag("till-current-operator").assertIsDisplayed()
+        capture("gaming-short-floor-tap-first-viewport.png", "short-floor-tap")
     }
 
     @Test

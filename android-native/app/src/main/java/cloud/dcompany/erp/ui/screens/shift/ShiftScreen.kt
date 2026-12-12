@@ -1,5 +1,7 @@
 package cloud.dcompany.erp.ui.screens.shift
 
+import android.content.res.Configuration
+
 import cloud.dcompany.erp.ui.theme.operationalDanger
 import cloud.dcompany.erp.ui.theme.operationalDangerContainer
 import cloud.dcompany.erp.ui.theme.operationalGood
@@ -77,6 +79,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -383,16 +387,22 @@ internal fun DailyWorkHub(
     busy: Boolean,
     changeCashierOnline: Boolean = true,
 ) {
+    val configuration = LocalConfiguration.current
+    val compactRoutine = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+        configuration.screenWidthDp >= 640 && LocalDensity.current.fontScale <= 1.15f
     SectionCard(
         title = "Daily work",
-        subtitle = "Attendance, cashier responsibility and the shop shift are separate.",
+        subtitle = if (compactRoutine) null else "Attendance, cashier responsibility and the shop shift are separate.",
         icon = Icons.Filled.Person,
         modifier = Modifier.fillMaxWidth().testTag("daily-work-hub"),
+        contentPadding = if (compactRoutine) PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs)
+            else PaddingValues(Spacing.lg),
+        headerPadding = PaddingValues(horizontal = Spacing.lg, vertical = if (compactRoutine) Spacing.xs else Spacing.md),
     ) {
-        Text("Till status", style = MaterialTheme.typography.labelMedium)
+        if (!compactRoutine) Text("Till status", style = MaterialTheme.typography.labelMedium)
         Text(operatorLabel, style = MaterialTheme.typography.titleMedium)
         Text(operatorDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
+        if (!compactRoutine) Text(
             "Both staff can be clocked in while one runs the till. Attendance records each person's arrival and departure. Changing cashier or closing the shop shift does not record staff departures.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

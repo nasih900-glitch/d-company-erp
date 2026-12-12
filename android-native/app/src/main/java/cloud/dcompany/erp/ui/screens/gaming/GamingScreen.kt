@@ -2147,9 +2147,21 @@ internal fun GamingCommandWorkspace(
     viewportSize: DpSize? = null,
 ) {
     var tableWasMounted by rememberSaveable { mutableStateOf(false) }
+    var requestedRevealStationId by remember { mutableStateOf<String?>(null) }
+    var scrollChromeForShortEditor by remember { mutableStateOf(false) }
+    val selectStationFromBoard: (String) -> Unit = { stationId ->
+        requestedRevealStationId = stationId
+        onSelectStation(stationId)
+    }
     val selectedStation = visibleStations.firstOrNull { it.id == selectedStationId }
         ?: visibleStations.firstOrNull()
     val expandedStationId = selectedStation?.id?.takeIf { showDetail }
+    LaunchedEffect(expandedStationId) {
+        if (expandedStationId == null) {
+            scrollChromeForShortEditor = false
+            requestedRevealStationId = null
+        }
+    }
     val configuration = LocalConfiguration.current
     val reviewPanelKey = if (reviewLayout != null && expandedStationId != null) {
         val orientation = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -2180,6 +2192,8 @@ internal fun GamingCommandWorkspace(
         val imeBottom = WindowInsets.ime.getBottom(density)
         val imeVisible = imeBottom > 0
         val scrollBoardChromeForIme = imeVisible && visibleStations.isNotEmpty()
+        val scrollBoardChromeForSelection = expandedStationId != null && scrollChromeForShortEditor
+        val scrollBoardChrome = scrollBoardChromeForIme || scrollBoardChromeForSelection
         val canShowFloor = reviewLayout != null && floorOrder != null && !showDetail &&
             !scrollBoardChromeForIme && visibleStations.isNotEmpty()
         val showingFloor = canShowFloor && floorVisible
@@ -2252,7 +2266,7 @@ internal fun GamingCommandWorkspace(
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            if (!scrollBoardChromeForIme) boardChrome()
+            if (!scrollBoardChrome) boardChrome()
             if (canShowFloor && reviewLayout != null) {
                 GamingFloorControls(
                     floorVisible, onToggleFloor, reviewLayout, visibleStations, onBringStationForward,
@@ -2261,7 +2275,7 @@ internal fun GamingCommandWorkspace(
             if (canShowFloor && floorVisible && reviewLayout != null && floorOrder != null) {
                 GamingStationFloor(
                     state, floorOrder, visibleStations, reviewLayout, wallClock, focusStationId,
-                    frontStationId, onBringStationForward, onSelectStation, layoutGesturesEnabled,
+                    frontStationId, onBringStationForward, selectStationFromBoard, layoutGesturesEnabled,
                     modifier = Modifier.fillMaxWidth().weight(1f), scrollViewport = true,
                 )
             } else if (visibleStations.isEmpty()) {
@@ -2284,6 +2298,10 @@ internal fun GamingCommandWorkspace(
                     layoutPolicy = layoutPolicy,
                     imeVisible = imeVisible,
                     scrollBoardChromeForIme = scrollBoardChromeForIme,
+                    scrollBoardChromeForSelection = scrollBoardChromeForSelection,
+                    requestedRevealStationId = requestedRevealStationId,
+                    onRequestShortEditor = { scrollChromeForShortEditor = true },
+                    onRevealConsumed = { if (requestedRevealStationId == it) requestedRevealStationId = null },
                     normalChromeHeightPx = normalChromeHeightPx,
                     boardChrome = boardChrome,
                     state = state,
@@ -2293,7 +2311,7 @@ internal fun GamingCommandWorkspace(
                     focusStationId = focusStationId,
                     startTerminalBlockMessage = startTerminalBlockMessage,
                     wallClock = wallClock,
-                    onSelectStation = onSelectStation,
+                    onSelectStation = selectStationFromBoard,
                     onBackToBoard = onBackToBoard,
                     onRefresh = onRefresh,
                     onStart = onStart,
@@ -2344,6 +2362,10 @@ private fun ColumnScope.GamingCommandTableOwner(
     layoutPolicy: GamingWorkspaceLayoutPolicy,
     imeVisible: Boolean,
     scrollBoardChromeForIme: Boolean,
+    scrollBoardChromeForSelection: Boolean,
+    requestedRevealStationId: String?,
+    onRequestShortEditor: (String) -> Unit,
+    onRevealConsumed: (String) -> Unit,
     normalChromeHeightPx: Int?,
     boardChrome: @Composable () -> Unit,
     state: GamingUiState,
@@ -2392,7 +2414,6 @@ private fun ColumnScope.GamingCommandTableOwner(
     val canEditReviewLayout = reviewLayout?.state?.locked == false && layoutGesturesEnabled
     // These owners stay composed after the table's first visit, including while the floor is shown.
     val compactListState = rememberLazyListState()
-    val compactScrollScope = rememberCoroutineScope()
     val selectedStationIndex = visibleStations.indexOfFirst { it.id == selectedStation?.id }
     val selectedSession = selectedStation?.let { state.activeFor(it.id) }
     val stationStartSelections = rememberGamingStationStartSelections(
@@ -3081,6 +3102,8 @@ private fun ColumnScope.GamingCommandTableOwner(
                         instrument(
                             if (selectedWorkspaceGeometry.showArtwork) {
                                 Modifier.width(selectedWorkspaceGeometry.dialSlotWidth)
+                            } else if (fixedTabletWorkspace && requiresCanonicalGamingTariff(selectedStation.type)) {
+                                Modifier.width(selectedWorkspaceGeometry.dialSlotWidth + Spacing.sm)
                             } else {
                                 Modifier.weight(0.62f)
                             },
@@ -3088,6 +3111,8 @@ private fun ColumnScope.GamingCommandTableOwner(
                         details(
                             if (selectedWorkspaceGeometry.showArtwork) {
                                 Modifier.weight(1f).widthIn(min = selectedWorkspaceGeometry.detailMinimumWidth)
+                            } else if (fixedTabletWorkspace && requiresCanonicalGamingTariff(selectedStation.type)) {
+                                Modifier.weight(1f)
                             } else {
                                 Modifier.weight(0.38f)
                             },
@@ -3125,7 +3150,7 @@ private fun ColumnScope.GamingCommandTableOwner(
     // The inner constraints can briefly retain the reclaimed IME viewport
     // after dismissal. Derive the normal budget from the outer viewport and
     // measured normal chrome so that transient space cannot grow the dial.
-    val normalBoardViewportHeight = normalChromeHeightPx?.let { chromeHeight ->
+    val normalBoardViewportHeight = if (scrollBoardChromeForSelection && !imeVisible) maxHeight else normalChromeHeightPx?.let { chromeHeight ->
         (workspaceHeight - layoutPolicy.contentVerticalPadding * 2 -
             with(density) { chromeHeight.toDp() } - Spacing.sm).coerceAtLeast(0.dp)
     } ?: maxHeight
@@ -3163,8 +3188,9 @@ private fun ColumnScope.GamingCommandTableOwner(
     )
     // Resolve indices from the same keyed item order after selection recomposes.
     // The IME chrome, sticky header and an earlier expansion all occupy lazy items.
+    val scrollBoardChrome = scrollBoardChromeForIme || scrollBoardChromeForSelection
     val stationRowIndices by rememberUpdatedState(buildMap<String, Int> {
-        var itemIndex = if (scrollBoardChromeForIme) 2 else 1
+        var itemIndex = if (scrollBoardChrome) 2 else 1
         visibleStations.forEach { station ->
             put(station.id, itemIndex++)
             if (station.id == expandedStationId && !paneTucked) itemIndex++
@@ -3202,14 +3228,28 @@ private fun ColumnScope.GamingCommandTableOwner(
     val showRowPricing = with(density) {
         (boardViewportSize.width - 2 * Spacing.xs.roundToPx()).toDp() >= 900.dp
     }
+    LaunchedEffect(requestedRevealStationId, boardViewportSize, scrollBoardChromeForSelection, imeVisible) {
+        val stationId = requestedRevealStationId ?: return@LaunchedEffect
+        if (stationId != expandedStationId || paneDropped || paneTucked || imeVisible) {
+            onRevealConsumed(stationId)
+            return@LaunchedEffect
+        }
+        if (!scrollBoardChromeForSelection && maxHeight < tableHeaderHeight + rowHeight + inlineExpansionHeight) {
+            onRequestShortEditor(stationId)
+            return@LaunchedEffect
+        }
+        withFrameNanos { }
+        stationRowIndices[stationId]?.let { rowIndex ->
+            val includeSelectedRow = maxHeight >= tableHeaderHeight + rowHeight + inlineExpansionHeight
+            compactListState.scrollToItem(
+                if (includeSelectedRow) rowIndex else rowIndex + 1,
+                scrollOffset = selectedRowScrollOffset,
+            )
+        }
+        onRevealConsumed(stationId)
+    }
     fun selectRow(stationId: String) {
         onSelectStation(stationId)
-        compactScrollScope.launch {
-            withFrameNanos { }
-            stationRowIndices[stationId]?.let { index ->
-                compactListState.animateScrollToItem(index, scrollOffset = selectedRowScrollOffset)
-            }
-        }
     }
     val stationSwipe = if (reviewLayout != null && layoutGesturesEnabled) {
         Modifier.gamingReviewStationSwipe { direction ->
@@ -3237,7 +3277,7 @@ private fun ColumnScope.GamingCommandTableOwner(
         verticalArrangement = Arrangement.spacedBy(1.dp),
         contentPadding = PaddingValues(bottom = Spacing.lg),
     ) {
-        if (scrollBoardChromeForIme) {
+        if (scrollBoardChrome) {
             item(key = "keyboard-scrollable-board-chrome") {
                 boardChrome()
             }
@@ -3428,7 +3468,7 @@ internal fun gamingWorkspaceLayoutPolicy(
     // A merely "wide" short viewport (for example 960x480) must keep the
     // header-bearing 240dp fallback rather than silently collapsing it.
     val fourZoneFits = gamingSelectedWorkspaceGeometry(
-        availableWidth = availableWidth,
+        availableWidth = (availableWidth - Spacing.lgPlus * 2 - Spacing.md * 2).coerceAtLeast(0.dp),
         preferredDialSize = 196.dp,
         artworkAvailable = focalArtworkAvailable,
         wide = wide,

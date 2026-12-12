@@ -87,7 +87,7 @@ class GamingStationPresentationTest {
 
     @Test
     fun `measured workspace policy preserves master ring and responsive fallbacks`() {
-        val master = gamingWorkspaceLayoutPolicy(1_016.dp, 499.dp, 1f)
+        val master = gamingWorkspaceLayoutPolicy(1_028.dp, 499.dp, 1f)
         assertTrue(master.wide)
         assertTrue(master.shortWide)
         assertEquals(52.dp, master.headlineHeight)
@@ -103,10 +103,10 @@ class GamingStationPresentationTest {
             readyMasterBoardBudget >= readyMasterRequired,
         )
 
-        val belowFourZoneWidth = gamingWorkspaceLayoutPolicy(963.dp, 480.dp, 1f)
+        val belowFourZoneWidth = gamingWorkspaceLayoutPolicy(1_027.dp, 480.dp, 1f)
         assertFalse(belowFourZoneWidth.shortWide)
         assertEquals(240.dp, belowFourZoneWidth.expansionMinimum)
-        val exactFourZoneWidth = gamingWorkspaceLayoutPolicy(964.dp, 480.dp, 1f)
+        val exactFourZoneWidth = gamingWorkspaceLayoutPolicy(1_028.dp, 480.dp, 1f)
         assertTrue(exactFourZoneWidth.shortWide)
         assertEquals(208.dp, exactFourZoneWidth.expansionMinimum)
 

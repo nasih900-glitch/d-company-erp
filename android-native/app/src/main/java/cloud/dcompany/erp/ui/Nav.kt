@@ -424,7 +424,6 @@ internal fun WorkspaceScaffold(
         // Compact chrome is reserved for the dock layout at regular text size;
         // sidebar Home and large-text layouts keep their reviewed geometry.
         val compactViewport = !showNavigationRail &&
-            maxHeight <= 800.dp &&
             LocalDensity.current.fontScale <= 1.15f
         val verifiedTillMatchesActor = tillOperator?.let { display ->
             display.status == TillOperatorStatus.VERIFIED &&
