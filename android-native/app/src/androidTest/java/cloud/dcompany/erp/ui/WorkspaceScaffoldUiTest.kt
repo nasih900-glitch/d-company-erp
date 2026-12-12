@@ -1173,6 +1173,52 @@ class WorkspaceScaffoldUiTest {
         assertCompactNavigationGlass(AppearancePreference.Day)
     }
 
+    @Test
+    fun compactDockAtTclLandscapeHeightKeepsControlsAndBodyAboveGestureReserve() {
+        assertRequestedDisplayHost()
+        render(width = 800.dp, height = 776.dp, fontScale = 1f)
+        assertCompactDockGeometry()
+    }
+
+    @Test
+    fun wideDockOverrideAtTclLandscapeHeightUsesCompactChromeSafely() {
+        assertRequestedDisplayHost()
+        val layout = ReviewLayoutController(ReviewLayoutSnapshot(useBottomDock = true)) {}
+        render(width = 1_200.dp, height = 776.dp, fontScale = 1f, reviewLayout = layout)
+        assertCompactDockGeometry()
+    }
+
+    private fun assertCompactDockGeometry() {
+        val dockHost = compose.onNodeWithTag("workspace-bottom-dock-host").getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithTag("workspace-header").assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val dock = compose.onNodeWithTag("workspace-bottom-dock").assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val body = compose.onNodeWithTag("fixture-Dashboard-root").getUnclippedBoundsInRoot()
+        val density = compose.activity.resources.displayMetrics.density
+        val insets = compose.activity.window.decorView.rootWindowInsets
+        val safeBottomPx = insets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+        val mandatoryBottomPx = insets?.getInsets(WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0
+        val bottomInsetDp = maxOf(safeBottomPx, mandatoryBottomPx) / density
+
+        assertTrue("compact header must retain a 48dp touch-safe row", header.bottom - header.top >= 48.dp)
+        assertTrue("compact dock controls must retain a 48dp touch-safe row", dock.bottom - dock.top >= 48.dp)
+        assertTrue("compact dock controls must remain inside their host: $dock vs $dockHost", dock.bottom <= dockHost.bottom)
+        if (bottomInsetDp > 0f) {
+            assertEquals(
+                "dock tint must stop before the mandatory gesture reserve",
+                (dockHost.bottom.value - bottomInsetDp).toDouble(),
+                dock.bottom.value.toDouble(),
+                1.5,
+            )
+        }
+        compose.onNodeWithTag("workspace-connectivity-label").assertIsDisplayed()
+        compose.onNodeWithTag("workspace-more-modules")
+            .assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithTag("increment-Dashboard").assertIsDisplayed()
+        assertTrue("compact body must begin below the header: $body vs $header", body.top >= header.bottom)
+    }
+
     private fun assertCompactNavigationGlass(appearance: AppearancePreference) {
         assertRequestedDisplayHost()
         val darkFile = writeSolidWorkspaceFixture("compact-nav-dark", AndroidColor.rgb(22, 48, 156))
@@ -1235,10 +1281,7 @@ class WorkspaceScaffoldUiTest {
             val brightHeader = compactSurfaceSample("workspace-header")
             val brightDock = compactSurfaceSample("workspace-bottom-dock")
             assertTrue("Compact header must project both ready scenes", colorDistance(darkHeader, brightHeader) >= 12)
-            assertTrue(
-                "Compact dock is the fixed original-GTA control surface and must remain scene-independent",
-                colorDistance(darkDock, brightDock) < 12,
-            )
+            assertTrue("Compact dock must retain a visible tint of the ready workspace scene", colorDistance(darkDock, brightDock) >= 12)
             assertCompactNavigationLabelsAndContrast(appearance, current.value)
             compose.onNodeWithTag("workspace-dock-Pos").performClick()
             compose.onNodeWithText("Pos count 0").assertIsDisplayed()

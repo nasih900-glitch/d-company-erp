@@ -242,6 +242,7 @@ internal fun usesExecutiveNavigationRail(width: Dp, height: Dp): Boolean =
 
 internal val ExecutiveSidebarWidth = 184.dp
 internal val ExecutiveUtilityHeight = 62.dp
+internal val CompactUtilityHeight = 48.dp
 
 internal data class WorkspaceHeaderLayoutPolicy(
     val searchWidth: Dp,
@@ -418,6 +419,16 @@ internal fun WorkspaceScaffold(
         // Build 91 defaults to the original bottom dock while retaining the
         // explicit sidebar choice from the workspace layout settings.
         val showNavigationRail = !compact && reviewLayout?.state?.useBottomDock != true
+        // Compact chrome is reserved for the dock layout at regular text size;
+        // sidebar Home and large-text layouts keep their reviewed geometry.
+        val compactViewport = !showNavigationRail &&
+            maxHeight <= 800.dp &&
+            LocalDensity.current.fontScale <= 1.15f
+        val routineTillBannerVisible = !(
+            compactViewport &&
+                viewportWidth >= 640.dp &&
+                tillOperator?.status == TillOperatorStatus.VERIFIED
+            )
         val contentPane: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier) {
                 WorkspaceHeader(
@@ -440,8 +451,9 @@ internal fun WorkspaceScaffold(
                     onOpenReviewLayout = onOpenReviewLayout,
                     offlineDemo = edgeToEdgeReview,
                     homeFinish = false,
+                    compactChrome = compactViewport,
                 )
-                TillOperatorBanner(tillOperator)
+                if (routineTillBannerVisible) TillOperatorBanner(tillOperator)
                 RemoteAssistanceRequestWaitingBanner(
                     visible = remoteSupportRequestWaiting && current != Destination.Help,
                     onReview = onReviewRemoteSupportRequest,
@@ -580,7 +592,7 @@ internal fun WorkspaceScaffold(
                                         null
                                     },
                                 )
-                                TillOperatorBanner(tillOperator)
+                                if (routineTillBannerVisible) TillOperatorBanner(tillOperator)
                                 RemoteAssistanceRequestWaitingBanner(
                                     visible = remoteSupportRequestWaiting && current != Destination.Help,
                                     onReview = onReviewRemoteSupportRequest,
@@ -701,6 +713,7 @@ internal fun WorkspaceScaffold(
                             current = current,
                             onSelect = navigateAuthorized,
                             onOpenMore = { openCommand("more") },
+                            compactViewport = compactViewport,
                         )
                     }
                     commandDialog()
@@ -1122,6 +1135,7 @@ private fun ControlDeckBottomNavigation(
     current: Destination,
     onSelect: (Destination) -> Unit,
     onOpenMore: () -> Unit,
+    compactViewport: Boolean = false,
 ) {
     val density = LocalDensity.current
     val scaledLabelLineHeight = with(density) {
@@ -1140,116 +1154,154 @@ private fun ControlDeckBottomNavigation(
     // Four destinations plus More fit at 5×142dp + 4×5dp = 730dp. Below
     // that width each tab flexes instead of clipping the portrait dock.
     val fixedTabWidth = availableWidth >= 730.dp
-    val tabHeight = maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight + 8.dp)
+    val tabHeight = if (compactViewport) {
+        maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight)
+    } else {
+        maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight + 8.dp)
+    }
     val bottomInset = with(density) {
         maxOf(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).getBottom(this),
             WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom).getBottom(this),
         ).toDp()
     }
-    val dockHeight = maxOf(62.dp, tabHeight + bottomInset)
+    val dockHeight = maxOf(if (compactViewport) CompactUtilityHeight else 62.dp, tabHeight + bottomInset)
     val selectedContent = Color(0xFFFFDA91)
     val normalContent = Color(0xFFCFDAE3)
-    Box(
-        Modifier.fillMaxWidth().height(dockHeight)
-            .background(Brush.verticalGradient(listOf(Color(0xFF223547), Color(0xFF142232))))
-            .border(1.dp, Color(0xFFB5C8D8).copy(alpha = .32f))
-            .testTag("workspace-bottom-dock"),
-    ) {
+    Box(Modifier.fillMaxWidth().height(dockHeight).testTag("workspace-bottom-dock-host")) {
       Box(
-        Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)),
+          Modifier.fillMaxSize()
+              .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+              .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)),
+      ) {
+      Box(
+          Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(tabHeight)
+              .background(
+                  Brush.verticalGradient(
+                      listOf(
+                          Color(0xFF223547).copy(alpha = .88f),
+                          Color(0xFF142232).copy(alpha = .92f),
+                      ),
+                  ),
+              )
+              .border(1.dp, Color(0xFFB5C8D8).copy(alpha = .32f))
+              .testTag("workspace-bottom-dock"),
       ) {
       Row(
-        Modifier.align(Alignment.BottomCenter)
-            .then(if (fixedTabWidth) Modifier.height(tabHeight) else Modifier.fillMaxWidth().height(tabHeight))
+        Modifier.fillMaxSize()
             .padding(horizontal = if (fixedTabWidth) 0.dp else 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = if (fixedTabWidth) {
+            Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+        } else {
+            Arrangement.spacedBy(5.dp)
+        },
         verticalAlignment = Alignment.CenterVertically,
       ) {
         primary.forEach { destination ->
-            val selected = destination == current
+            ControlDeckTab(
+                modifier = if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f),
+                selected = destination == current,
+                icon = destination.icon,
+                label = executiveRailVisibleLabel(destination),
+                contentDescription = "${destination.label}. ${destination.description}",
+                testTag = "workspace-dock-${destination.name}",
+                labelTag = "workspace-dock-label-${destination.name}",
+                inline = compactViewport,
+                selectedContent = selectedContent,
+                normalContent = normalContent,
+                onClick = { onSelect(destination) },
+            )
+        }
+        ControlDeckTab(
+            modifier = if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f),
+            selected = moreSelected,
+            icon = Icons.Filled.MoreVert,
+            label = "More",
+            contentDescription = if (moreSelected) {
+                "More modules. ${current.label} selected"
+            } else {
+                "More modules"
+            },
+            testTag = "workspace-more-modules",
+            labelTag = "workspace-dock-label-More",
+            inline = compactViewport,
+            selectedContent = selectedContent,
+            normalContent = normalContent,
+            onClick = onOpenMore,
+        )
+      }
+      }
+      }
+    }
+}
+
+@Composable
+private fun ControlDeckTab(
+    modifier: Modifier,
+    selected: Boolean,
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    testTag: String,
+    labelTag: String,
+    inline: Boolean,
+    selectedContent: Color,
+    normalContent: Color,
+    onClick: () -> Unit,
+) {
+    val contentColor = if (selected) selectedContent else normalContent
+    Box(
+        modifier.fillMaxHeight()
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .testTag(testTag)
+            .semantics {
+                this.contentDescription = contentDescription
+                this.selected = selected
+            }
+            .padding(horizontal = Spacing.sm, vertical = 4.dp)
+            .clip(Radius.shapeMd)
+            .background(if (selected) Color(0xFF38372F) else Color.Transparent)
+            .padding(horizontal = Spacing.xs),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (inline) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    label,
+                    color = contentColor,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag(labelTag),
+                )
+            }
+        } else {
             Column(
-                (if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f)).fillMaxHeight()
-                    .selectable(selected = selected, role = Role.Tab) { onSelect(destination) }
-                    .testTag("workspace-dock-${destination.name}")
-                    .semantics {
-                        contentDescription = "${destination.label}. ${destination.description}"
-                        this.selected = selected
-                    }
-                    .padding(horizontal = Spacing.sm, vertical = 4.dp)
-                    .clip(Radius.shapeMd)
-                    .background(
-                        if (selected) Color(0xFF38372F)
-                        else Color.Transparent,
-                    )
-                    .padding(horizontal = Spacing.xs),
+                Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    destination.icon,
-                    contentDescription = null,
-                    tint = if (selected) selectedContent else normalContent,
-                    modifier = Modifier.size(22.dp),
-                )
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    executiveRailVisibleLabel(destination),
-                    color = if (selected) selectedContent else normalContent,
+                    label,
+                    color = contentColor,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                        .testTag("workspace-dock-label-${destination.name}"),
+                    modifier = Modifier.fillMaxWidth().testTag(labelTag),
                 )
             }
         }
-        Column(
-            (if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f)).fillMaxHeight()
-                .selectable(selected = moreSelected, role = Role.Tab, onClick = onOpenMore)
-                .testTag("workspace-more-modules")
-                .semantics {
-                    contentDescription = if (moreSelected) {
-                        "More modules. ${current.label} selected"
-                    } else {
-                        "More modules"
-                    }
-                    this.selected = moreSelected
-                }
-                .padding(horizontal = Spacing.sm, vertical = 4.dp)
-                .clip(Radius.shapeMd)
-                .background(
-                    if (moreSelected) Color(0xFF38372F)
-                    else Color.Transparent,
-                )
-                .padding(horizontal = Spacing.xs),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                Icons.Filled.MoreVert,
-                contentDescription = null,
-                tint = if (moreSelected) selectedContent else normalContent,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "More",
-                color = if (moreSelected) selectedContent else normalContent,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (moreSelected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().testTag("workspace-dock-label-More"),
-            )
-        }
-      }
-      }
     }
 }
 
@@ -1494,6 +1546,7 @@ private fun WorkspaceHeader(
     onOpenReviewLayout: (() -> Unit)? = null,
     offlineDemo: Boolean = false,
     homeFinish: Boolean = false,
+    compactChrome: Boolean = false,
     leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val finish = executiveHomePalette()
@@ -1501,7 +1554,7 @@ private fun WorkspaceHeader(
     val day = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val compactGlass = compact && scene != null
     BoxWithConstraints(
-            Modifier.fillMaxWidth().height(ExecutiveUtilityHeight)
+            Modifier.fillMaxWidth().height(if (compactChrome) CompactUtilityHeight else ExecutiveUtilityHeight)
             .then(
                 when {
                     homeFinish && !compact -> Modifier
