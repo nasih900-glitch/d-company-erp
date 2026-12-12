@@ -1229,7 +1229,8 @@ class WorkspaceScaffoldUiTest {
                 1.5,
             )
         }
-        compose.onNodeWithTag("workspace-connectivity-label").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Connection status: No internet. Open connection details")
+            .assertIsDisplayed()
         compose.onNodeWithTag("workspace-more-modules")
             .assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         compose.onNodeWithTag("increment-Dashboard").assertIsDisplayed()
