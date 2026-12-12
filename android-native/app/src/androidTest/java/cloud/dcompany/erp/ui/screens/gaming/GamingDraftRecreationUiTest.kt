@@ -38,6 +38,8 @@ import cloud.dcompany.erp.core.auth.CacheScopeLease
 import cloud.dcompany.erp.core.auth.GamingAccess
 import cloud.dcompany.erp.core.net.MeResponse
 import cloud.dcompany.erp.ui.theme.DCompanyTheme
+import cloud.dcompany.erp.ui.ReviewLayoutController
+import cloud.dcompany.erp.ui.ReviewLayoutSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -70,11 +72,18 @@ class GamingDraftRecreationUiTest {
     )
     private val projection = mutableStateOf(loaded)
     private var selectedId: String? = null
+    private var useFloorFixture = false
+    private var prepareStartCalls = 0
 
     @Composable private fun Fixture() {
         DCompanyTheme {
             GamingDraftScope(currentAuthority.value) {
                 var selected by rememberSaveable { mutableStateOf<String?>(null) }
+                var detailsOpen by rememberSaveable { mutableStateOf(!useFloorFixture) }
+                var floorVisible by rememberSaveable { mutableStateOf(true) }
+                val floorLayout = if (useFloorFixture) {
+                    remember { ReviewLayoutController(ReviewLayoutSnapshot(locked = true)) {} }
+                } else null
                 val state = projection.value
                 LaunchedEffect(state.catalogueLoaded, state.stations, selected) {
                     selected = resolveGamingCommandStationId(state.stations.map(Station::id), selected, state.catalogueLoaded)
@@ -86,16 +95,22 @@ class GamingDraftRecreationUiTest {
                         state = state, access = GamingAccess(canManageSessions = true),
                         filters = listOf(StationFilter("all", "All")), selectedFilter = "all",
                         visibleStations = state.stations, selectedStationId = selected,
-                        showDetail = true, focusStationId = null, focusRequested = false,
+                        showDetail = detailsOpen, focusStationId = null, focusRequested = false,
                         startTerminalBlockMessage = null,
                         wallClock = remember { mutableLongStateOf(1_779_989_200_000L) }, attentionCount = 0,
-                        onSelectFilter = {}, onSelectStation = { selected = it }, onBackToBoard = {},
+                        onSelectFilter = {}, onSelectStation = { selected = it; detailsOpen = true },
+                        onBackToBoard = { if (useFloorFixture) detailsOpen = false },
                         onOpenAttention = {}, onRefresh = {}, onStart = {},
+                        onPrepareStart = { prepareStartCalls++ },
                         onConfirmStart = { _, _, _, _, _, _, _, _ -> error("Read-only fixture must not start") },
                         onStop = { _, _ -> }, onSend = {}, onCancelUnbilled = {}, onExtendTimer = {},
                         onExtendPackage = { _, _ -> }, onTransfer = {}, onPauseResume = {}, onReconcile = {},
                         onRepairBilling = {}, onResolveLegacyStart = {}, onDiscardPackageExtension = {},
                         onAddItems = {}, onVoidAddon = { _, _ -> }, onReviewRejectedAddon = {}, onManageParticipants = {},
+                        reviewLayout = floorLayout,
+                        floorOrder = if (useFloorFixture) state.stations.map(Station::id) else null,
+                        floorVisible = floorVisible,
+                        onToggleFloor = { floorVisible = !floorVisible },
                     )
                 }
             }
@@ -168,6 +183,44 @@ class GamingDraftRecreationUiTest {
             projection.value = GamingUiState()
             installFixtureContent(activity)
         }
+    }
+
+    @Test fun floorDefersControlsThenRetainsDraftAcrossListAndRecreation() {
+        useFloorFixture = true
+        compose.activityRule.scenario.onActivity(::installFixtureContent)
+        compose.onNodeWithTag("gaming-station-floor").assertIsDisplayed()
+        compose.onNodeWithTag("gaming-station-board").assertDoesNotExist()
+        compose.onNodeWithTag("gaming-start-action").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, prepareStartCalls) }
+
+        compose.onNodeWithText("View list").performClick()
+        compose.onNodeWithTag("gaming-station-board").assertIsDisplayed()
+        compose.onNodeWithTag("gaming-start-action").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, prepareStartCalls) }
+        compose.onNodeWithText("View floor").performClick()
+        compose.onNodeWithTag("gaming-station-floor").assertIsDisplayed()
+        chooseDualFourSixty()
+        compose.runOnIdle { assertEquals(1, prepareStartCalls) }
+
+        compose.onNodeWithTag("gaming-station-details-ps5-2").performScrollTo().performClick()
+        compose.onNodeWithTag("gaming-station-floor").assertIsDisplayed()
+        compose.onNodeWithTag("gaming-start-action").assertDoesNotExist()
+        compose.onNodeWithText("View list").performClick()
+        compose.onNodeWithTag("gaming-station-board").assertIsDisplayed()
+        compose.onNodeWithText("View floor").performClick()
+        compose.onNodeWithTag("gaming-station-ps5-2").performClick()
+        assertStartAction("Start 60 min · 210.00", "ps5-2")
+        compose.runOnIdle { assertEquals(1, prepareStartCalls) }
+
+        compose.onNodeWithTag("gaming-station-details-ps5-2").performScrollTo().performClick()
+        recreateWithInitialEmpty(authority())
+        compose.onNodeWithText("Loading scoped catalogue").assertIsDisplayed()
+        compose.runOnIdle { projection.value = loaded }
+        compose.onNodeWithTag("gaming-station-floor").assertIsDisplayed()
+        compose.onNodeWithTag("gaming-start-action").assertDoesNotExist()
+        compose.onNodeWithTag("gaming-station-ps5-2").performClick()
+        assertStartAction("Start 60 min · 210.00", "ps5-2")
+        compose.onNodeWithTag("gaming-booked-player-count").performScrollTo().assertTextEquals("4/4")
     }
 
     @Test fun realActivityRecreationRestoresStationAndTariffAfterInitialEmptyCatalogue() {

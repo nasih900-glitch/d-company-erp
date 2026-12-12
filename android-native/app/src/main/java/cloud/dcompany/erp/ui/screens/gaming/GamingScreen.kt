@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -2143,9 +2144,7 @@ internal fun GamingCommandWorkspace(
     onBringStationForward: (String) -> Unit = {},
     viewportSize: DpSize? = null,
 ) {
-    // Selection and expansion share the station board's scroll owner.
-    val compactListState = rememberLazyListState()
-    val compactScrollScope = rememberCoroutineScope()
+    var tableWasMounted by rememberSaveable { mutableStateOf(false) }
     val selectedStation = visibleStations.firstOrNull { it.id == selectedStationId }
         ?: visibleStations.firstOrNull()
     val expandedStationId = selectedStation?.id?.takeIf { showDetail }
@@ -2158,10 +2157,6 @@ internal fun GamingCommandWorkspace(
         }
         "$orientation:$expandedStationId"
     } else null
-    val reviewPanel = reviewPanelKey?.let { reviewLayout?.state?.panels?.get(it) }
-    val paneTucked = reviewPanel?.tucked == true
-    val paneDropped = reviewPanel?.xFraction != null && reviewPanel.yFraction != null
-    val canEditReviewLayout = reviewLayout?.state?.locked == false && layoutGesturesEnabled
     if (reviewLayout != null) {
         DisposableEffect(reviewLayout, reviewPanelKey) {
             reviewLayout.activePanelKey = reviewPanelKey
@@ -2170,6 +2165,231 @@ internal fun GamingCommandWorkspace(
             }
         }
     }
+    GamingWorkspaceViewport(viewportSize) { workspaceSize ->
+        GamingAmbientBackdrop()
+        val density = LocalDensity.current
+        val layoutPolicy = gamingWorkspaceLayoutPolicy(
+            availableWidth = workspaceSize.width,
+            availableHeight = workspaceSize.height,
+            fontScale = density.fontScale,
+            focalArtworkAvailable = selectedStation?.type?.let(::gamingStationArtworkSpec) != null,
+        )
+        val noticeRailMaxHeight = minOf(144.dp, workspaceSize.height * 0.19f)
+        val imeBottom = WindowInsets.ime.getBottom(density)
+        val imeVisible = imeBottom > 0
+        val scrollBoardChromeForIme = imeVisible && visibleStations.isNotEmpty()
+        val canShowFloor = reviewLayout != null && floorOrder != null && !showDetail &&
+            !scrollBoardChromeForIme && visibleStations.isNotEmpty()
+        val showingFloor = canShowFloor && floorVisible
+        var normalChromeHeightPx by remember(
+            configuration.screenWidthDp, configuration.orientation, density.density, density.fontScale, showingFloor,
+        ) { mutableStateOf<Int?>(null) }
+        // During keyboard entry, notices and filters remain reachable in the board's
+        // scroll owner instead of consuming the editor's fixed vertical budget.
+        val boardChrome: @Composable () -> Unit = {
+            Column(
+                Modifier.fillMaxWidth().then(
+                    if (showingFloor) Modifier else Modifier.onSizeChanged { size ->
+                        if (!imeVisible) normalChromeHeightPx = size.height
+                    },
+                ),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                // Several simultaneous operational warnings retain one bounded rail. When
+                // cleanup is absent, the permission card applies that same bound only after its
+                // authoritative ready-state check, so ready emits no empty spacing child.
+                if (state.cleanupAcknowledgementsPending.isNotEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .heightIn(max = noticeRailMaxHeight)
+                            .verticalScroll(rememberScrollState())
+                            .testTag("gaming-notice-rail"),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        if (showAlarmPermissionNotice) GamingAlarmPermissionCard(wide = layoutPolicy.wide)
+                        GamingCleanupAcknowledgementBanner(state, onRefresh)
+                    }
+                } else if (showAlarmPermissionNotice) {
+                    GamingAlarmPermissionCard(
+                        wide = layoutPolicy.wide,
+                        modifier = Modifier.fillMaxWidth()
+                            .heightIn(max = noticeRailMaxHeight)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+                val attentionAction: (@Composable () -> Unit)? = if (attentionCount > 0) {
+                    {
+                        GamingCommandAttentionBar(
+                            state = state, access = access,
+                            terminalBlocked = startTerminalBlockMessage != null,
+                            focusRequested = focusRequested,
+                            orphanedExtensionCount = state.orphanedPackageExtensionActions().size,
+                            attentionCount = attentionCount, onOpen = onOpenAttention,
+                            onRefresh = onRefresh, compact = true,
+                            modifier = Modifier.width(300.dp),
+                        )
+                    }
+                } else null
+                GamingBoardHeadline(
+                    state = state,
+                    onRefresh = onRefresh,
+                    attentionAction = attentionAction,
+                    headlineHeight = layoutPolicy.headlineHeight,
+                    stackSummary = !layoutPolicy.wide,
+                )
+                GamingFilterRow(
+                    filters = filters, stations = state.stations,
+                    selected = selectedFilter, onSelect = onSelectFilter,
+                )
+            }
+        }
+        Column(
+            Modifier.fillMaxSize().padding(
+                start = Spacing.lgPlus, top = layoutPolicy.contentVerticalPadding,
+                end = Spacing.lgPlus, bottom = layoutPolicy.contentVerticalPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            if (!scrollBoardChromeForIme) boardChrome()
+            if (canShowFloor && reviewLayout != null) {
+                GamingFloorControls(
+                    floorVisible, onToggleFloor, reviewLayout, visibleStations, onBringStationForward,
+                )
+            }
+            if (canShowFloor && floorVisible && reviewLayout != null && floorOrder != null) {
+                GamingStationFloor(
+                    state, floorOrder, visibleStations, reviewLayout, wallClock, focusStationId,
+                    frontStationId, onBringStationForward, onSelectStation, layoutGesturesEnabled,
+                    modifier = Modifier.fillMaxWidth().weight(1f), scrollViewport = true,
+                )
+            } else if (visibleStations.isEmpty()) {
+                DesignedEmptyState(
+                    title = "No stations in this filter",
+                    body = "Choose All or another station type to return to the board.",
+                    icon = Icons.Filled.SportsEsports,
+                )
+            }
+            val wantsTable = !showingFloor && visibleStations.isNotEmpty()
+            if (wantsTable || tableWasMounted) {
+                SideEffect { tableWasMounted = true }
+                GamingCommandTableOwner(
+                    renderTable = wantsTable,
+                    selectedStation = selectedStation,
+                    expandedStationId = expandedStationId,
+                    reviewPanelKey = reviewPanelKey,
+                    configuration = configuration,
+                    workspaceSize = workspaceSize,
+                    layoutPolicy = layoutPolicy,
+                    imeVisible = imeVisible,
+                    scrollBoardChromeForIme = scrollBoardChromeForIme,
+                    normalChromeHeightPx = normalChromeHeightPx,
+                    boardChrome = boardChrome,
+                    state = state,
+                    access = access,
+                    visibleStations = visibleStations,
+                    selectedStationId = selectedStationId,
+                    focusStationId = focusStationId,
+                    startTerminalBlockMessage = startTerminalBlockMessage,
+                    wallClock = wallClock,
+                    onSelectStation = onSelectStation,
+                    onBackToBoard = onBackToBoard,
+                    onRefresh = onRefresh,
+                    onStart = onStart,
+                    onConfirmStart = onConfirmStart,
+                    onPrepareStart = onPrepareStart,
+                    onSearchCustomer = onSearchCustomer,
+                    onStop = onStop,
+                    onSend = onSend,
+                    onCancelUnbilled = onCancelUnbilled,
+                    onExtendTimer = onExtendTimer,
+                    onExtendPackage = onExtendPackage,
+                    onTransfer = onTransfer,
+                    onPauseResume = onPauseResume,
+                    onReconcile = onReconcile,
+                    onRepairBilling = onRepairBilling,
+                    onResolveLegacyStart = onResolveLegacyStart,
+                    onDiscardPackageExtension = onDiscardPackageExtension,
+                    onAddItems = onAddItems,
+                    onQuickAddItem = onQuickAddItem,
+                    onConfigureItem = onConfigureItem,
+                    onVoidAddon = onVoidAddon,
+                    onReviewRejectedAddon = onReviewRejectedAddon,
+                    onManageParticipants = onManageParticipants,
+                    onJoinParticipant = onJoinParticipant,
+                    onLeaveParticipant = onLeaveParticipant,
+                    onConfirmExtension = onConfirmExtension,
+                    shiftAccess = shiftAccess,
+                    inlineShiftContent = inlineShiftContent,
+                    reviewLayout = reviewLayout,
+                    onReviewStationMoved = onReviewStationMoved,
+                    layoutGesturesEnabled = layoutGesturesEnabled,
+                )
+            }
+        }
+    }
+}
+
+/** The table is deferred until requested, then retains the existing draft and effect lifetime. */
+@Composable
+private fun ColumnScope.GamingCommandTableOwner(
+    renderTable: Boolean,
+    selectedStation: Station?,
+    expandedStationId: String?,
+    reviewPanelKey: String?,
+    configuration: Configuration,
+    workspaceSize: DpSize,
+    layoutPolicy: GamingWorkspaceLayoutPolicy,
+    imeVisible: Boolean,
+    scrollBoardChromeForIme: Boolean,
+    normalChromeHeightPx: Int?,
+    boardChrome: @Composable () -> Unit,
+    state: GamingUiState,
+    access: GamingAccess,
+    visibleStations: List<Station>,
+    selectedStationId: String?,
+    focusStationId: String?,
+    startTerminalBlockMessage: String?,
+    wallClock: State<Long>,
+    onSelectStation: (String) -> Unit,
+    onBackToBoard: () -> Unit,
+    onRefresh: () -> Unit,
+    onStart: (Station) -> Unit,
+    onConfirmStart: (Station, String?, String?, String?, Int?, String?, Int, (String) -> Unit) -> Unit,
+    onPrepareStart: () -> Unit,
+    onSearchCustomer: (String) -> Unit,
+    onStop: (Station, GameSession) -> Unit,
+    onSend: (GameSession) -> Unit,
+    onCancelUnbilled: (GameSession) -> Unit,
+    onExtendTimer: (GameSession) -> Unit,
+    onExtendPackage: (GameSession, List<GamingPackage>) -> Unit,
+    onTransfer: (GameSession) -> Unit,
+    onPauseResume: (GameSession) -> Unit,
+    onReconcile: (GameSession) -> Unit,
+    onRepairBilling: (GameSession) -> Unit,
+    onResolveLegacyStart: (GameSession) -> Unit,
+    onDiscardPackageExtension: (PackageExtensionActionUi) -> Unit,
+    onAddItems: (GameSession) -> Unit,
+    onQuickAddItem: (GameSession, MenuItemEntity, Int) -> Unit,
+    onConfigureItem: (GameSession, MenuItemEntity) -> Unit,
+    onVoidAddon: (GameSession, GamingSessionAddonUi) -> Unit,
+    onReviewRejectedAddon: (String) -> Unit,
+    onManageParticipants: (GameSession) -> Unit,
+    onJoinParticipant: (GameSession, String?, String?, String?, String?) -> Unit,
+    onLeaveParticipant: (GameSession, String) -> Unit,
+    onConfirmExtension: ((PackageExtensionReview) -> String?)?,
+    shiftAccess: ShiftAccess,
+    inlineShiftContent: @Composable (ShiftAccess, MutableState<String>, () -> Unit) -> Unit,
+    reviewLayout: ReviewLayoutController?,
+    onReviewStationMoved: ((stationId: String, targetId: String) -> Unit)?,
+    layoutGesturesEnabled: Boolean,
+) {
+    val reviewPanel = reviewPanelKey?.let { reviewLayout?.state?.panels?.get(it) }
+    val paneTucked = reviewPanel?.tucked == true
+    val paneDropped = reviewPanel?.xFraction != null && reviewPanel.yFraction != null
+    val canEditReviewLayout = reviewLayout?.state?.locked == false && layoutGesturesEnabled
+    // These owners stay composed after the table's first visit, including while the floor is shown.
+    val compactListState = rememberLazyListState()
+    val compactScrollScope = rememberCoroutineScope()
     val selectedStationIndex = visibleStations.indexOfFirst { it.id == selectedStation?.id }
     val selectedSession = selectedStation?.let { state.activeFor(it.id) }
     val stationStartSelections = rememberGamingStationStartSelections(
@@ -2876,388 +3096,283 @@ internal fun GamingCommandWorkspace(
         }
     }
 
-    GamingWorkspaceViewport(viewportSize) { workspaceSize ->
-        GamingAmbientBackdrop()
-        val density = LocalDensity.current
-        val layoutPolicy = gamingWorkspaceLayoutPolicy(
-            availableWidth = workspaceSize.width,
-            availableHeight = workspaceSize.height,
-            fontScale = density.fontScale,
-            focalArtworkAvailable = selectedStation?.type?.let(::gamingStationArtworkSpec) != null,
-        )
-        val compactHeight = workspaceSize.height < 700.dp
-        val noticeRailMaxHeight = minOf(144.dp, workspaceSize.height * 0.19f)
-        val rowHeight = layoutPolicy.rowHeight
-        val imeBottom = WindowInsets.ime.getBottom(density)
-        val imeVisible = imeBottom > 0
-        val scrollBoardChromeForIme = imeVisible && visibleStations.isNotEmpty()
-        val canShowFloor = reviewLayout != null && floorOrder != null && !showDetail &&
-            !scrollBoardChromeForIme && visibleStations.isNotEmpty()
-        val showingFloor = canShowFloor && floorVisible
-        val workspaceHeight = workspaceSize.height
-        var normalChromeHeightPx by remember(
-            configuration.screenWidthDp, configuration.orientation, density.density, density.fontScale, showingFloor,
-        ) { mutableStateOf<Int?>(null) }
-        // During keyboard entry, notices and filters remain reachable in the board's
-        // scroll owner instead of consuming the editor's fixed vertical budget.
-        val boardChrome: @Composable () -> Unit = {
-            Column(
-                Modifier.fillMaxWidth().then(
-                    if (showingFloor) Modifier else Modifier.onSizeChanged { size ->
-                        if (!imeVisible) normalChromeHeightPx = size.height
+    if (!renderTable) return
+    val density = LocalDensity.current
+    val rowHeight = layoutPolicy.rowHeight
+    val compactHeight = workspaceSize.height < 700.dp
+    val workspaceHeight = workspaceSize.height
+    val compactStatusColumnWidth = rememberGamingCompactStatusColumnWidth()
+    // The station table and its one selected expansion share one
+    // scroll owner. Selection never replaces the board, so nearby
+    // stations remain visible and operational state changes do not
+    // recreate the station-keyed control/dial subtree.
+    val reviewPlacement = if (reviewLayout != null && reviewPanelKey != null) {
+        remember(reviewLayout, reviewPanelKey) {
+            GamingReviewPanelPlacement(reviewLayout, reviewPanelKey)
+        }
+    } else null
+    val measureReviewViewport = if (reviewPlacement != null) {
+        Modifier.onGloballyPositioned { reviewPlacement.viewport = it }
+    } else Modifier
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().weight(1f)
+            .testTag("gaming-board-and-controls")
+            .then(measureReviewViewport),
+    ) {
+    // The inner constraints can briefly retain the reclaimed IME viewport
+    // after dismissal. Derive the normal budget from the outer viewport and
+    // measured normal chrome so that transient space cannot grow the dial.
+    val normalBoardViewportHeight = normalChromeHeightPx?.let { chromeHeight ->
+        (workspaceHeight - layoutPolicy.contentVerticalPadding * 2 -
+            with(density) { chromeHeight.toDp() } - Spacing.sm).coerceAtLeast(0.dp)
+    } ?: maxHeight
+    val measuredInlineExpansionHeight = gamingInlineExpansionHeight(
+        boardViewportHeight = normalBoardViewportHeight,
+        rowHeight = rowHeight,
+        selectedIndex = selectedStationIndex,
+        rowCount = visibleStations.size,
+        minimum = layoutPolicy.expansionMinimum,
+        maximum = layoutPolicy.expansionMaximum,
+    )
+    val stableInlineExpansionHeight = rememberGamingStableInlineExpansionHeight(
+        selectedStationId = selectedStation?.id,
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+        orientation = configuration.orientation,
+        fontScale = density.fontScale,
+        measuredHeight = measuredInlineExpansionHeight,
+        allowGrowth = !imeVisible,
+    )
+    val tableHeaderHeight = if (rowHeight > 72.dp) 40.dp else 30.dp
+    // The sticky header still covers the top of the viewport when
+    // a row becomes the scroll target. Keep the selected row below it.
+    val selectedRowScrollOffset = -with(density) {
+        tableHeaderHeight.roundToPx() + 1.dp.roundToPx()
+    }
+    val inlineExpansionHeight = if (imeVisible) {
+        minOf(stableInlineExpansionHeight, (maxHeight - tableHeaderHeight - Spacing.lg - 1.dp).coerceAtLeast(0.dp))
+    } else stableInlineExpansionHeight
+    val inlineDialSize = gamingInlineDialSize(
+        screenHeightDp = configuration.screenHeightDp,
+        // Preserve the dial's preferred size and mounted state while the
+        // editor receives the keyboard-constrained viewport.
+        expansionHeight = stableInlineExpansionHeight,
+    )
+    // Resolve indices from the same keyed item order after selection recomposes.
+    // The IME chrome, sticky header and an earlier expansion all occupy lazy items.
+    val stationRowIndices by rememberUpdatedState(buildMap<String, Int> {
+        var itemIndex = if (scrollBoardChromeForIme) 2 else 1
+        visibleStations.forEach { station ->
+            put(station.id, itemIndex++)
+            if (station.id == expandedStationId && !paneTucked) itemIndex++
+        }
+    })
+    val boardViewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+    val inlineShiftExpansionIndex = if (imeVisible && inlineShiftOpen && !paneTucked && !paneDropped &&
+        selectedSession == null && selectedStation?.isActive == true
+    ) stationRowIndices[expandedStationId]?.plus(1) else null
+    if (inlineShiftExpansionIndex != null) {
+        LaunchedEffect(inlineShiftExpansionIndex, boardViewportSize.height, scrollBoardChromeForIme) {
+            // Re-anchor the form below the sticky header when keyboard chrome joins the list.
+            withFrameNanos { }
+            compactListState.scrollToItem(inlineShiftExpansionIndex, scrollOffset = selectedRowScrollOffset)
+        }
+    }
+    if (reviewPanelKey != null && expandedStationId != null) {
+        var paneWasAway by remember(reviewLayout, reviewPanelKey) { mutableStateOf(false) }
+        val paneAway = paneDropped || paneTucked
+        LaunchedEffect(reviewLayout, reviewPanelKey, paneAway) {
+            val returning = paneWasAway && !paneAway
+            paneWasAway = paneAway
+            if (returning) {
+                withFrameNanos { }
+                stationRowIndices[expandedStationId]?.let { index ->
+                    compactListState.animateScrollToItem(index, scrollOffset = selectedRowScrollOffset)
+                }
+            }
+        }
+    }
+    // Padding rounds each side independently before the table content is measured.
+    val showHeaderOptions = with(density) {
+        (boardViewportSize.width - 2 * Spacing.sm.roundToPx()).toDp() >= 900.dp
+    }
+    val showRowPricing = with(density) {
+        (boardViewportSize.width - 2 * Spacing.xs.roundToPx()).toDp() >= 900.dp
+    }
+    fun selectRow(stationId: String) {
+        onSelectStation(stationId)
+        compactScrollScope.launch {
+            withFrameNanos { }
+            stationRowIndices[stationId]?.let { index ->
+                compactListState.animateScrollToItem(index, scrollOffset = selectedRowScrollOffset)
+            }
+        }
+    }
+    val stationSwipe = if (reviewLayout != null && layoutGesturesEnabled) {
+        Modifier.gamingReviewStationSwipe { direction ->
+            visibleStations.getOrNull(selectedStationIndex + direction)?.let { selectRow(it.id) }
+        }
+    } else Modifier
+    val paneContent: @Composable () -> Unit = {
+        GamingGlassContent(WorkspaceGlassRole.PANEL) {
+            controlPane(
+                Modifier.fillMaxSize()
+                    .clip(GamingExpansionShape)
+                    .gamingGlass(WorkspaceGlassRole.PANEL, GamingExpansionShape)
+                    .testTag("gaming-control-pane"),
+                compactHeight && startBlockMessage != null,
+                inlineDialSize,
+                boardViewportSize,
+                inlineExpansionHeight,
+                stableInlineExpansionHeight,
+            )
+        }
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().then(stationSwipe).testTag("gaming-station-board"),
+        state = compactListState,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+        contentPadding = PaddingValues(bottom = Spacing.lg),
+    ) {
+        if (scrollBoardChromeForIme) {
+            item(key = "keyboard-scrollable-board-chrome") {
+                boardChrome()
+            }
+        }
+        stickyHeader(key = "station-table-header") {
+            GamingStationTableHeader(
+                rowHeight = rowHeight,
+                compactStatusColumnWidth = compactStatusColumnWidth,
+                showOptional = showHeaderOptions,
+            )
+        }
+        visibleStations.forEach { station ->
+            item(key = "station-row-${station.id}") {
+                val move = if (canEditReviewLayout && onReviewStationMoved != null) {
+                    Modifier.gamingReviewStationReorder { distance ->
+                        val prefix = "station-row-"
+                        val rows = compactListState.layoutInfo.visibleItemsInfo.filter {
+                            (it.key as? String)?.startsWith(prefix) == true
+                        }
+                        val from = rows.find { it.key == prefix + station.id }
+                        if (from != null) {
+                            val dropCenter = from.offset + from.size / 2f + distance.y
+                            val target = rows.minByOrNull {
+                                kotlin.math.abs(it.offset + it.size / 2f - dropCenter)
+                            }
+                            if (target != null && target != from) {
+                                onReviewStationMoved(station.id, (target.key as String).removePrefix(prefix))
+                            }
+                        }
+                    }
+                } else Modifier
+                val session = state.activeFor(station.id)
+                val selectStationRow = { selectRow(station.id) }
+                val directEnd = session?.status in setOf("active", "paused")
+                val directEndEnabled = directEnd && session != null &&
+                    gamingSessionActionsEnabled(
+                        canWrite = access.canManageSessions,
+                        actionInProgress = state.busyStationId != null,
+                        lastError = session.lastError,
+                    ) && session.resolvedStopShiftId(
+                        activeShiftId = state.activeShiftId,
+                        activeShiftServerConfirmed = state.activeShiftServerConfirmed,
+                        online = state.online,
+                    ) != null
+                val primaryLabel = when {
+                    directEnd -> "End"
+                    session == null && station.isActive && access.canManageSessions -> "Start"
+                    else -> "Open"
+                }
+                GamingStationTableRow(
+                    modifier = move,
+                    station = station,
+                    session = session,
+                    sessionAddons = session?.let(state::addonsFor).orEmpty(),
+                    packages = state.packages,
+                    wallClock = wallClock,
+                    selected = station.id == selectedStation?.id,
+                    expanded = station.id == expandedStationId,
+                    focused = station.id == focusStationId,
+                    combinedBillSnapshotMinor = session?.let(state::pendingBillSnapshotMinor),
+                    playerCount = session?.let {
+                        gamingStationRowPlayerCount(it, state.participantsFor(it))
                     },
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                // Several simultaneous operational warnings retain one bounded rail. When
-                // cleanup is absent, the permission card applies that same bound only after its
-                // authoritative ready-state check, so ready emits no empty spacing child.
-                if (state.cleanupAcknowledgementsPending.isNotEmpty()) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .heightIn(max = noticeRailMaxHeight)
-                            .verticalScroll(rememberScrollState())
-                            .testTag("gaming-notice-rail"),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        if (showAlarmPermissionNotice) GamingAlarmPermissionCard(wide = layoutPolicy.wide)
-                        GamingCleanupAcknowledgementBanner(state, onRefresh)
-                    }
-                } else if (showAlarmPermissionNotice) {
-                    GamingAlarmPermissionCard(
-                        wide = layoutPolicy.wide,
-                        modifier = Modifier.fillMaxWidth()
-                            .heightIn(max = noticeRailMaxHeight)
-                            .verticalScroll(rememberScrollState()),
-                    )
-                }
-                val attentionAction: (@Composable () -> Unit)? = if (attentionCount > 0) {
-                    {
-                        GamingCommandAttentionBar(
-                            state = state, access = access,
-                            terminalBlocked = startTerminalBlockMessage != null,
-                            focusRequested = focusRequested,
-                            orphanedExtensionCount = state.orphanedPackageExtensionActions().size,
-                            attentionCount = attentionCount, onOpen = onOpenAttention,
-                            onRefresh = onRefresh, compact = true,
-                            modifier = Modifier.width(300.dp),
-                        )
-                    }
-                } else null
-                GamingBoardHeadline(
-                    state = state,
-                    onRefresh = onRefresh,
-                    attentionAction = attentionAction,
-                    headlineHeight = layoutPolicy.headlineHeight,
-                    stackSummary = !layoutPolicy.wide,
-                )
-                GamingFilterRow(
-                    filters = filters, stations = state.stations,
-                    selected = selectedFilter, onSelect = onSelectFilter,
-                )
-            }
-        }
-        Column(
-            Modifier.fillMaxSize().padding(
-                start = Spacing.lgPlus, top = layoutPolicy.contentVerticalPadding,
-                end = Spacing.lgPlus, bottom = layoutPolicy.contentVerticalPadding,
-            ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            if (!scrollBoardChromeForIme) boardChrome()
-            if (canShowFloor && reviewLayout != null) {
-                GamingFloorControls(
-                    floorVisible, onToggleFloor, reviewLayout, visibleStations, onBringStationForward,
-                )
-            }
-            if (canShowFloor && floorVisible && reviewLayout != null && floorOrder != null) {
-                GamingStationFloor(
-                    state, floorOrder, visibleStations, reviewLayout, wallClock, focusStationId,
-                    frontStationId, onBringStationForward, onSelectStation, layoutGesturesEnabled,
-                    modifier = Modifier.fillMaxWidth().weight(1f), scrollViewport = true,
-                )
-            } else if (visibleStations.isEmpty()) {
-                DesignedEmptyState(
-                    title = "No stations in this filter",
-                    body = "Choose All or another station type to return to the board.",
-                    icon = Icons.Filled.SportsEsports,
-                )
-            } else {
-                val compactStatusColumnWidth = rememberGamingCompactStatusColumnWidth()
-                // The station table and its one selected expansion share one
-                // scroll owner. Selection never replaces the board, so nearby
-                // stations remain visible and operational state changes do not
-                // recreate the station-keyed control/dial subtree.
-                val reviewPlacement = if (reviewLayout != null && reviewPanelKey != null) {
-                    remember(reviewLayout, reviewPanelKey) {
-                        GamingReviewPanelPlacement(reviewLayout, reviewPanelKey)
-                    }
-                } else null
-                val measureReviewViewport = if (reviewPlacement != null) {
-                    Modifier.onGloballyPositioned { reviewPlacement.viewport = it }
-                } else Modifier
-                BoxWithConstraints(
-                    Modifier.fillMaxWidth().weight(1f)
-                        .testTag("gaming-board-and-controls")
-                        .then(measureReviewViewport),
-                ) {
-                // The inner constraints can briefly retain the reclaimed IME viewport
-                // after dismissal. Derive the normal budget from the outer viewport and
-                // measured normal chrome so that transient space cannot grow the dial.
-                val normalBoardViewportHeight = normalChromeHeightPx?.let { chromeHeight ->
-                    (workspaceHeight - layoutPolicy.contentVerticalPadding * 2 -
-                        with(density) { chromeHeight.toDp() } - Spacing.sm).coerceAtLeast(0.dp)
-                } ?: maxHeight
-                val measuredInlineExpansionHeight = gamingInlineExpansionHeight(
-                    boardViewportHeight = normalBoardViewportHeight,
+                    primaryLabel = primaryLabel,
+                    primaryEnabled = if (directEnd) directEndEnabled else true,
+                    primaryIntent = if (directEnd) ActionIntent.Destructive
+                        else if (primaryLabel == "Start") ActionIntent.Primary
+                        else ActionIntent.Secondary,
                     rowHeight = rowHeight,
-                    selectedIndex = selectedStationIndex,
-                    rowCount = visibleStations.size,
-                    minimum = layoutPolicy.expansionMinimum,
-                    maximum = layoutPolicy.expansionMaximum,
+                    compactStatusColumnWidth = compactStatusColumnWidth,
+                    showPricing = showRowPricing,
+                    onSelect = selectStationRow,
+                    onToggleDetails = if (station.id == expandedStationId) onBackToBoard else selectStationRow,
+                    onPrimaryAction = {
+                        if (directEnd && session != null) onStop(station, session)
+                        else selectStationRow()
+                    },
                 )
-                val stableInlineExpansionHeight = rememberGamingStableInlineExpansionHeight(
-                    selectedStationId = selectedStation?.id,
-                    screenWidthDp = configuration.screenWidthDp,
-                    screenHeightDp = configuration.screenHeightDp,
-                    orientation = configuration.orientation,
-                    fontScale = density.fontScale,
-                    measuredHeight = measuredInlineExpansionHeight,
-                    allowGrowth = !imeVisible,
-                )
-                val tableHeaderHeight = if (rowHeight > 72.dp) 40.dp else 30.dp
-                // The sticky header still covers the top of the viewport when
-                // a row becomes the scroll target. Keep the selected row below it.
-                val selectedRowScrollOffset = -with(density) {
-                    tableHeaderHeight.roundToPx() + 1.dp.roundToPx()
-                }
-                val inlineExpansionHeight = if (imeVisible) {
-                    minOf(stableInlineExpansionHeight, (maxHeight - tableHeaderHeight - Spacing.lg - 1.dp).coerceAtLeast(0.dp))
-                } else stableInlineExpansionHeight
-                val inlineDialSize = gamingInlineDialSize(
-                    screenHeightDp = configuration.screenHeightDp,
-                    // Preserve the dial's preferred size and mounted state while the
-                    // editor receives the keyboard-constrained viewport.
-                    expansionHeight = stableInlineExpansionHeight,
-                )
-                // Resolve indices from the same keyed item order after selection recomposes.
-                // The IME chrome, sticky header and an earlier expansion all occupy lazy items.
-                val stationRowIndices by rememberUpdatedState(buildMap<String, Int> {
-                    var itemIndex = if (scrollBoardChromeForIme) 2 else 1
-                    visibleStations.forEach { station ->
-                        put(station.id, itemIndex++)
-                        if (station.id == expandedStationId && !paneTucked) itemIndex++
-                    }
-                })
-                val boardViewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
-                val inlineShiftExpansionIndex = if (imeVisible && inlineShiftOpen && !paneTucked && !paneDropped &&
-                    selectedSession == null && selectedStation?.isActive == true
-                ) stationRowIndices[expandedStationId]?.plus(1) else null
-                if (inlineShiftExpansionIndex != null) {
-                    LaunchedEffect(inlineShiftExpansionIndex, boardViewportSize.height, scrollBoardChromeForIme) {
-                        // Re-anchor the form below the sticky header when keyboard chrome joins the list.
-                        withFrameNanos { }
-                        compactListState.scrollToItem(inlineShiftExpansionIndex, scrollOffset = selectedRowScrollOffset)
-                    }
-                }
-                if (reviewPanelKey != null && expandedStationId != null) {
-                    var paneWasAway by remember(reviewLayout, reviewPanelKey) { mutableStateOf(false) }
-                    val paneAway = paneDropped || paneTucked
-                    LaunchedEffect(reviewLayout, reviewPanelKey, paneAway) {
-                        val returning = paneWasAway && !paneAway
-                        paneWasAway = paneAway
-                        if (returning) {
-                            withFrameNanos { }
-                            stationRowIndices[expandedStationId]?.let { index ->
-                                compactListState.animateScrollToItem(index, scrollOffset = selectedRowScrollOffset)
-                            }
+            }
+            if (station.id == expandedStationId && !paneTucked) {
+                item(key = "station-controls-${station.id}") {
+                    if (inlineShiftOpen && selectedSession == null && station.isActive && !paneDropped) {
+                        // Keep the dial mounted if the IME clips the inline opening form.
+                        val pinnableItem = LocalPinnableContainer.current
+                        DisposableEffect(pinnableItem) {
+                            val pin = pinnableItem?.pin()
+                            onDispose { pin?.release() }
                         }
                     }
-                }
-                // Padding rounds each side independently before the table content is measured.
-                val showHeaderOptions = with(density) {
-                    (boardViewportSize.width - 2 * Spacing.sm.roundToPx()).toDp() >= 900.dp
-                }
-                val showRowPricing = with(density) {
-                    (boardViewportSize.width - 2 * Spacing.xs.roundToPx()).toDp() >= 900.dp
-                }
-                fun selectRow(stationId: String) {
-                    onSelectStation(stationId)
-                    compactScrollScope.launch {
-                        withFrameNanos { }
-                        stationRowIndices[stationId]?.let { index ->
-                            compactListState.animateScrollToItem(index, scrollOffset = selectedRowScrollOffset)
-                        }
-                    }
-                }
-                val stationSwipe = if (reviewLayout != null && layoutGesturesEnabled) {
-                    Modifier.gamingReviewStationSwipe { direction ->
-                        visibleStations.getOrNull(selectedStationIndex + direction)?.let { selectRow(it.id) }
-                    }
-                } else Modifier
-                val paneContent: @Composable () -> Unit = {
-                    GamingGlassContent(WorkspaceGlassRole.PANEL) {
-                        controlPane(
-                            Modifier.fillMaxSize()
-                                .clip(GamingExpansionShape)
-                                .gamingGlass(WorkspaceGlassRole.PANEL, GamingExpansionShape)
-                                .testTag("gaming-control-pane"),
-                            compactHeight && startBlockMessage != null,
-                            inlineDialSize,
-                            boardViewportSize,
-                            inlineExpansionHeight,
-                            stableInlineExpansionHeight,
-                        )
-                    }
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().then(stationSwipe).testTag("gaming-station-board"),
-                    state = compactListState,
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                    contentPadding = PaddingValues(bottom = Spacing.lg),
-                ) {
-                    if (scrollBoardChromeForIme) {
-                        item(key = "keyboard-scrollable-board-chrome") {
-                            boardChrome()
-                        }
-                    }
-                    stickyHeader(key = "station-table-header") {
-                        GamingStationTableHeader(
-                            rowHeight = rowHeight,
-                            compactStatusColumnWidth = compactStatusColumnWidth,
-                            showOptional = showHeaderOptions,
-                        )
-                    }
-                    visibleStations.forEach { station ->
-                        item(key = "station-row-${station.id}") {
-                            val move = if (canEditReviewLayout && onReviewStationMoved != null) {
-                                Modifier.gamingReviewStationReorder { distance ->
-                                    val prefix = "station-row-"
-                                    val rows = compactListState.layoutInfo.visibleItemsInfo.filter {
-                                        (it.key as? String)?.startsWith(prefix) == true
-                                    }
-                                    val from = rows.find { it.key == prefix + station.id }
-                                    if (from != null) {
-                                        val dropCenter = from.offset + from.size / 2f + distance.y
-                                        val target = rows.minByOrNull {
-                                            kotlin.math.abs(it.offset + it.size / 2f - dropCenter)
-                                        }
-                                        if (target != null && target != from) {
-                                            onReviewStationMoved(station.id, (target.key as String).removePrefix(prefix))
-                                        }
-                                    }
-                                }
-                            } else Modifier
-                            val session = state.activeFor(station.id)
-                            val selectStationRow = { selectRow(station.id) }
-                            val directEnd = session?.status in setOf("active", "paused")
-                            val directEndEnabled = directEnd && session != null &&
-                                gamingSessionActionsEnabled(
-                                    canWrite = access.canManageSessions,
-                                    actionInProgress = state.busyStationId != null,
-                                    lastError = session.lastError,
-                                ) && session.resolvedStopShiftId(
-                                    activeShiftId = state.activeShiftId,
-                                    activeShiftServerConfirmed = state.activeShiftServerConfirmed,
-                                    online = state.online,
-                                ) != null
-                            val primaryLabel = when {
-                                directEnd -> "End"
-                                session == null && station.isActive && access.canManageSessions -> "Start"
-                                else -> "Open"
-                            }
-                            GamingStationTableRow(
-                                modifier = move,
-                                station = station,
-                                session = session,
-                                sessionAddons = session?.let(state::addonsFor).orEmpty(),
-                                packages = state.packages,
-                                wallClock = wallClock,
-                                selected = station.id == selectedStation?.id,
-                                expanded = station.id == expandedStationId,
-                                focused = station.id == focusStationId,
-                                combinedBillSnapshotMinor = session?.let(state::pendingBillSnapshotMinor),
-                                playerCount = session?.let {
-                                    gamingStationRowPlayerCount(it, state.participantsFor(it))
-                                },
-                                primaryLabel = primaryLabel,
-                                primaryEnabled = if (directEnd) directEndEnabled else true,
-                                primaryIntent = if (directEnd) ActionIntent.Destructive
-                                    else if (primaryLabel == "Start") ActionIntent.Primary
-                                    else ActionIntent.Secondary,
-                                rowHeight = rowHeight,
-                                compactStatusColumnWidth = compactStatusColumnWidth,
-                                showPricing = showRowPricing,
-                                onSelect = selectStationRow,
-                                onToggleDetails = if (station.id == expandedStationId) onBackToBoard else selectStationRow,
-                                onPrimaryAction = {
-                                    if (directEnd && session != null) onStop(station, session)
-                                    else selectStationRow()
-                                },
-                            )
-                        }
-                        if (station.id == expandedStationId && !paneTucked) {
-                            item(key = "station-controls-${station.id}") {
-                                if (inlineShiftOpen && selectedSession == null && station.isActive && !paneDropped) {
-                                    // Keep the dial mounted if the IME clips the inline opening form.
-                                    val pinnableItem = LocalPinnableContainer.current
-                                    DisposableEffect(pinnableItem) {
-                                        val pin = pinnableItem?.pin()
-                                        onDispose { pin?.release() }
-                                    }
-                                }
-                                val measureInlineSlot = if (reviewPlacement != null) {
-                                    Modifier.onGloballyPositioned { reviewPlacement.inlineSlot = it }
-                                } else Modifier
-                                Box(
-                                    Modifier.fillMaxWidth().height(inlineExpansionHeight)
-                                        .bringIntoViewRequester(selectedExpansionView)
-                                        .testTag("gaming-inline-expansion-${station.id}")
-                                        .then(measureInlineSlot),
-                                ) {
-                                    if (reviewPlacement == null) {
-                                        paneContent()
-                                    } else if (!paneDropped) {
-                                        val panelMotion = if (canEditReviewLayout) {
-                                            Modifier.gamingReviewPanelMotion(reviewPlacement)
-                                        } else Modifier
-                                        Box(Modifier.fillMaxSize().then(panelMotion)) {
-                                            paneContent()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (paneDropped && !paneTucked && reviewPlacement != null) {
-                    val paneHeightPx = with(density) { inlineExpansionHeight.roundToPx() }
-                    val panelMotion = if (canEditReviewLayout) {
-                        Modifier.gamingReviewPanelMotion(reviewPlacement)
+                    val measureInlineSlot = if (reviewPlacement != null) {
+                        Modifier.onGloballyPositioned { reviewPlacement.inlineSlot = it }
                     } else Modifier
-                    // The overlay starts after release. The LazyColumn keeps the inline slot,
-                    // and the pane's station draft is owned by the workspace across both hosts.
                     Box(
-                        Modifier.absoluteOffset { reviewPlacement.offset(boardViewportSize, paneHeightPx) }
-                            .fillMaxWidth().height(inlineExpansionHeight)
-                            .then(stationSwipe)
-                            .testTag("gaming-dropped-panel")
-                            .then(panelMotion),
+                        Modifier.fillMaxWidth().height(inlineExpansionHeight)
+                            .bringIntoViewRequester(selectedExpansionView)
+                            .testTag("gaming-inline-expansion-${station.id}")
+                            .then(measureInlineSlot),
                     ) {
-                        paneContent()
+                        if (reviewPlacement == null) {
+                            paneContent()
+                        } else if (!paneDropped) {
+                            val panelMotion = if (canEditReviewLayout) {
+                                Modifier.gamingReviewPanelMotion(reviewPlacement)
+                            } else Modifier
+                            Box(Modifier.fillMaxSize().then(panelMotion)) {
+                                paneContent()
+                            }
+                        }
                     }
-                }
-                if (paneTucked && reviewLayout != null && reviewPanelKey != null && selectedStation != null) {
-                    ErpButton(
-                        text = "Restore ${selectedStation.name}",
-                        modifier = Modifier.align(Alignment.CenterEnd).testTag("gaming-restore-panel"),
-                        intent = ActionIntent.Secondary,
-                        onClick = { reviewLayout.restoreTuckedPanel(reviewPanelKey) },
-                    )
-                }
                 }
             }
         }
+    }
+    if (paneDropped && !paneTucked && reviewPlacement != null) {
+        val paneHeightPx = with(density) { inlineExpansionHeight.roundToPx() }
+        val panelMotion = if (canEditReviewLayout) {
+            Modifier.gamingReviewPanelMotion(reviewPlacement)
+        } else Modifier
+        // The overlay starts after release. The LazyColumn keeps the inline slot,
+        // and the pane's station draft is owned by the workspace across both hosts.
+        Box(
+            Modifier.absoluteOffset { reviewPlacement.offset(boardViewportSize, paneHeightPx) }
+                .fillMaxWidth().height(inlineExpansionHeight)
+                .then(stationSwipe)
+                .testTag("gaming-dropped-panel")
+                .then(panelMotion),
+        ) {
+            paneContent()
+        }
+    }
+    if (paneTucked && reviewLayout != null && reviewPanelKey != null && selectedStation != null) {
+        ErpButton(
+            text = "Restore ${selectedStation.name}",
+            modifier = Modifier.align(Alignment.CenterEnd).testTag("gaming-restore-panel"),
+            intent = ActionIntent.Secondary,
+            onClick = { reviewLayout.restoreTuckedPanel(reviewPanelKey) },
+        )
+    }
     }
 }
 
