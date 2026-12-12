@@ -2911,8 +2911,8 @@ private fun ColumnScope.GamingCommandTableOwner(
                         // rather than below the viewport.
                         androidx.compose.runtime.CompositionLocalProvider(
                             LocalGamingCompactSelectedTools provides (
-                                selectedWorkspaceGeometry.fourZone && fixedTabletWorkspace &&
-                                    density.fontScale <= 1.15f && stableExpansionHeight <= 320.dp
+                                fixedTabletWorkspace && density.fontScale <= 1.15f &&
+                                    stableExpansionHeight <= 320.dp
                             ),
                         ) {
                         GamingStationCard(

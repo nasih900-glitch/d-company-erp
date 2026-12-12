@@ -323,8 +323,10 @@ internal fun loginWideGeometry(
     val panelHorizontalInset = minOf(72f, compositionWidth * 0.06f)
     // The GTA prototype keeps a compact 420x494 card centered on the scene.
     // Let it contract only when the available viewport is genuinely shorter.
-    // Feedback needs space ahead of Sign in; retain the prototype height when absent.
-    val panelHeight = minOf(494f + if (feedbackVisible) 96f else 0f,
+    // Reserve both the notice and its existing 16dp separation before Sign in.
+    // Without feedback the prototype's measured allocation remains unchanged.
+    val feedbackReserve = if (feedbackVisible) 96f + 16f else 0f
+    val panelHeight = minOf(494f + feedbackReserve,
         (compositionHeight - 32f).coerceAtLeast(0f))
     val panelVerticalInset = ((compositionHeight - panelHeight) / 2f).coerceAtLeast(0f)
     val formZoneWidth = minOf(420f, compositionWidth * 0.36f)

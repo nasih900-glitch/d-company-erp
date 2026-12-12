@@ -49,7 +49,7 @@ class ExecutiveEntryPresentationTest {
         assertEquals(normal, loginWideGeometry(1_280f, 800f, feedbackVisible = false))
         val feedback = loginWideGeometry(1_280f, 800f, feedbackVisible = true)
         assertEquals(494f, normal.panelHeight, 0.01f)
-        assertEquals(590f, feedback.panelHeight, 0.01f)
+        assertEquals(606f, feedback.panelHeight, 0.01f)
         assertEquals((800f - feedback.panelHeight) / 2f, feedback.panelTop, 0.01f)
         assertEquals(normal.panelLeft, feedback.panelLeft, 0.01f)
         assertEquals(normal.controlWidth, feedback.controlWidth, 0.01f)
