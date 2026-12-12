@@ -26,6 +26,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -807,6 +808,7 @@ internal fun GamingScreen(
             if (maxWidth >= 700.dp) {
                 GamingCommandWorkspace(
                     state = state,
+                    viewportSize = DpSize(maxWidth, maxHeight),
                     access = access,
                     shiftAccess = shiftAccess,
                     filters = filters,
@@ -2138,6 +2140,7 @@ internal fun GamingCommandWorkspace(
     onToggleFloor: () -> Unit = {},
     frontStationId: String? = null,
     onBringStationForward: (String) -> Unit = {},
+    viewportSize: DpSize? = null,
 ) {
     // Selection and expansion share the station board's scroll owner.
     val compactListState = rememberLazyListState()
@@ -2872,17 +2875,17 @@ internal fun GamingCommandWorkspace(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    GamingWorkspaceViewport(viewportSize) { workspaceSize ->
         GamingAmbientBackdrop()
         val density = LocalDensity.current
         val layoutPolicy = gamingWorkspaceLayoutPolicy(
-            availableWidth = maxWidth,
-            availableHeight = maxHeight,
+            availableWidth = workspaceSize.width,
+            availableHeight = workspaceSize.height,
             fontScale = density.fontScale,
             focalArtworkAvailable = selectedStation?.type?.let(::gamingStationArtworkSpec) != null,
         )
-        val compactHeight = maxHeight < 700.dp
-        val noticeRailMaxHeight = minOf(144.dp, maxHeight * 0.19f)
+        val compactHeight = workspaceSize.height < 700.dp
+        val noticeRailMaxHeight = minOf(144.dp, workspaceSize.height * 0.19f)
         val rowHeight = layoutPolicy.rowHeight
         val imeBottom = WindowInsets.ime.getBottom(density)
         val imeVisible = imeBottom > 0
@@ -2890,9 +2893,9 @@ internal fun GamingCommandWorkspace(
         val canShowFloor = reviewLayout != null && floorOrder != null && !showDetail &&
             !scrollBoardChromeForIme && visibleStations.isNotEmpty()
         val showingFloor = canShowFloor && floorVisible
-        val workspaceHeight = maxHeight
+        val workspaceHeight = workspaceSize.height
         var normalChromeHeightPx by remember(
-            configuration.screenWidthDp, configuration.orientation, density.density, density.fontScale,
+            configuration.screenWidthDp, configuration.orientation, density.density, density.fontScale, showingFloor,
         ) { mutableStateOf<Int?>(null) }
         // During keyboard entry, notices and filters remain reachable in the board's
         // scroll owner instead of consuming the editor's fixed vertical budget.
@@ -3253,6 +3256,23 @@ internal fun GamingCommandWorkspace(
                 }
                 }
             }
+        }
+    }
+}
+
+/** Production already owns these exact bounds; standalone callers measure their own viewport. */
+@Composable
+private fun GamingWorkspaceViewport(
+    viewportSize: DpSize?,
+    content: @Composable BoxScope.(DpSize) -> Unit,
+) {
+    if (viewportSize == null) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            content(DpSize(maxWidth, maxHeight))
+        }
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            content(viewportSize)
         }
     }
 }

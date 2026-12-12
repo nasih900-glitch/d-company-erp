@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -39,6 +41,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -110,33 +114,36 @@ internal fun GamingStationFloor(
     } else null
     val density = LocalDensity.current
     val indexById = remember(orderedIds) { orderedIds.withIndex().associate { it.value to it.index } }
+    // This owner survives switching between locked placement and arranging.
+    val viewportScroll = rememberScrollState()
+    if (!editing && scrollViewport) {
+        LockedGamingStationFloor(
+            state, stations, indexById, orderedIds.size, layout.state.stationPositions,
+            wallClock, focusedId, frontId, onSelect, sharedPs5Artwork, viewportScroll,
+            modifier, minimumHeight,
+        )
+        return
+    }
     BoxWithConstraints(modifier.fillMaxWidth().testTag("gaming-station-floor")) {
-        val gap = 10.dp
-        val columns = (maxWidth / 170.dp).toInt().coerceIn(1, 4)
-        val rows = (orderedIds.size + columns - 1) / columns
-        // The prototype floor uses the full row. Capping the cards at 238dp left
-        // a large unused gutter on the 1200dp reference composition.
-        val tileWidth = ((maxWidth - gap * columns) / columns).coerceAtLeast(1.dp)
-        val tileHeight = (117.dp * density.fontScale.coerceAtLeast(1f))
         val minimumFloorHeight = if (scrollViewport && constraints.hasBoundedHeight) {
             maxOf(minimumHeight, maxHeight)
         } else minimumHeight
-        val floorHeight = maxOf(minimumFloorHeight, (tileHeight + gap) * rows + 54.dp)
-        val xTravel = with(density) { (maxWidth - tileWidth).toPx().coerceAtLeast(0f) }
-        val yTravel = with(density) { (floorHeight - tileHeight).toPx().coerceAtLeast(0f) }
-        val rowStepPx = with(density) { (tileHeight + gap).toPx() }
+        val geometry = gamingStationFloorGeometry(maxWidth, minimumFloorHeight, orderedIds.size, density)
+        val tileWidth = geometry.tileWidth
+        val tileHeight = geometry.tileHeight
+        val floorHeight = geometry.floorHeight
+        val xTravel = geometry.xTravel
+        val yTravel = geometry.yTravel
         // Pixel movement updates placement only. The account preference is written once, on drop.
         Box(
             Modifier.fillMaxWidth()
-                .then(if (scrollViewport) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .then(if (scrollViewport) Modifier.verticalScroll(viewportScroll) else Modifier)
                 .height(floorHeight).clipToBounds(),
         ) {
             for (station in stations) {
                 val index = indexById[station.id]
                 if (index != null) key(station.id) {
-                    val defaultX = if (columns == 1) 0.5f else (index % columns).toFloat() / (columns - 1)
-                    val defaultY = if (yTravel > 0f) (index / columns) * rowStepPx / yTravel else 0f
-                    val point = layout.state.stationPositions[station.id] ?: StationFloorPosition(defaultX, defaultY)
+                    val point = layout.state.stationPositions[station.id] ?: geometry.defaultPosition(index)
                     val origin = Offset(point.xFraction * xTravel, point.yFraction * yTravel)
                     var draggingAt by remember(layout) { mutableStateOf<Offset?>(null) }
                     val latestBringForward by rememberUpdatedState(bringForward)
@@ -206,5 +213,126 @@ internal fun GamingStationFloor(
                 }
             }
         }
+    }
+}
+
+
+internal data class GamingStationFloorGeometry(
+    val columns: Int,
+    val tileWidth: Dp,
+    val tileHeight: Dp,
+    val floorHeight: Dp,
+    val xTravel: Float,
+    val yTravel: Float,
+    val rowStepPx: Float,
+) {
+    fun defaultPosition(index: Int): StationFloorPosition = StationFloorPosition(
+        if (columns == 1) 0.5f else (index % columns).toFloat() / (columns - 1),
+        if (yTravel > 0f) (index / columns) * rowStepPx / yTravel else 0f,
+    )
+}
+
+internal fun gamingStationFloorGeometry(
+    availableWidth: Dp,
+    minimumHeight: Dp,
+    stationCount: Int,
+    density: Density,
+): GamingStationFloorGeometry {
+    val gap = 10.dp
+    val columns = (availableWidth / 170.dp).toInt().coerceIn(1, 4)
+    val rows = (stationCount + columns - 1) / columns
+    // Preserve fractional Dp travel before independently rounding each card and position.
+    val tileWidth = ((availableWidth - gap * columns) / columns).coerceAtLeast(1.dp)
+    val tileHeight = 117.dp * density.fontScale.coerceAtLeast(1f)
+    val floorHeight = maxOf(minimumHeight, (tileHeight + gap) * rows + 54.dp)
+    return with(density) {
+        GamingStationFloorGeometry(
+            columns, tileWidth, tileHeight, floorHeight,
+            (availableWidth - tileWidth).toPx().coerceAtLeast(0f),
+            (floorHeight - tileHeight).toPx().coerceAtLeast(0f),
+            (tileHeight + gap).toPx(),
+        )
+    }
+}
+
+/** Only the enclosing viewport measure writes this value, before measuring its scroll content. */
+private class GamingFloorMeasurement {
+    var geometry: GamingStationFloorGeometry? = null
+}
+
+@Composable
+private fun LockedGamingStationFloor(
+    state: GamingUiState,
+    stations: List<Station>,
+    indexById: Map<String, Int>,
+    stationCount: Int,
+    savedPositions: Map<String, StationFloorPosition>,
+    wallClock: State<Long>,
+    focusedId: String?,
+    frontId: String?,
+    onSelect: (String) -> Unit,
+    sharedPs5Artwork: ImageBitmap?,
+    scrollState: ScrollState,
+    modifier: Modifier,
+    minimumHeight: Dp,
+) {
+    val density = LocalDensity.current
+    val measurement = remember { GamingFloorMeasurement() }
+    val placedStations = remember(stations, indexById) { stations.filter { it.id in indexById } }
+    val tileHeight = 117.dp * density.fontScale.coerceAtLeast(1f)
+    Layout(
+        modifier = modifier.fillMaxWidth().testTag("gaming-station-floor"),
+        content = {
+            Layout(
+                modifier = Modifier.fillMaxWidth().verticalScroll(scrollState).clipToBounds(),
+                content = {
+                    placedStations.forEach { station ->
+                        key(station.id) {
+                            val session = state.activeFor(station.id)
+                            GamingStationTile(
+                                station = station, session = session, sessionAddons = session?.let(state::addonsFor).orEmpty(),
+                                packages = state.packages, wallClock = wallClock,
+                                selected = false, focused = station.id == focusedId,
+                                combinedBillSnapshotMinor = session?.let(state::pendingBillSnapshotMinor),
+                                onSelect = { onSelect(station.id) },
+                                compact = true, dense = true, compactHeight = true,
+                                compactRowHeight = tileHeight, arranging = false,
+                                sharedPs5Artwork = sharedPs5Artwork,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                },
+            ) { measurables, constraints ->
+                val geometry = checkNotNull(measurement.geometry)
+                val tileConstraints = Constraints.fixed(
+                    geometry.tileWidth.roundToPx().coerceIn(0, constraints.maxWidth),
+                    geometry.tileHeight.roundToPx(),
+                )
+                val cards = measurables.map { it.measure(tileConstraints) }
+                layout(constraints.maxWidth, geometry.floorHeight.roundToPx()) {
+                    cards.forEachIndexed { index, card ->
+                        val stationId = placedStations[index].id
+                        val point = savedPositions[stationId]
+                            ?: geometry.defaultPosition(indexById.getValue(stationId))
+                        // Absolute placement matches the original floor in both LTR and RTL.
+                        card.place(
+                            (point.xFraction * geometry.xTravel).roundToInt(),
+                            (point.yFraction * geometry.yTravel).roundToInt(),
+                            zIndex = if (frontId == stationId) 1f else 0f,
+                        )
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val viewportMinimum = if (constraints.hasBoundedHeight) {
+            maxOf(minimumHeight, constraints.maxHeight.toDp())
+        } else minimumHeight
+        measurement.geometry = gamingStationFloorGeometry(
+            constraints.maxWidth.toDp(), viewportMinimum, stationCount, this,
+        )
+        val viewport = measurables.single().measure(constraints)
+        layout(viewport.width, viewport.height) { viewport.place(0, 0) }
     }
 }
