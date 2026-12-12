@@ -2784,7 +2784,16 @@ class GamingBoardUiTest {
         dial.assertIsDisplayed()
         search.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         startAction.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithContentDescription("Add new customer").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        val addCustomer = compose.onNodeWithContentDescription("Add new customer")
+            .assertIsDisplayed().assertHasClickAction().fetchSemanticsNode()
+        compose.runOnIdle {
+            val touch = addCustomer.touchBoundsInRoot
+            val minimumTouchPx = with(addCustomer.layoutInfo.density) { 48.dp.toPx() }
+            assertTrue(
+                "Add new customer must expose a complete 48dp touch target: $touch minimumPx=$minimumTouchPx",
+                touch.width >= minimumTouchPx - 1f && touch.height >= minimumTouchPx - 1f,
+            )
+        }
         compose.onNodeWithText("Saved customer").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, mutations) }
         compose.onNodeWithTag("till-current-operator").assertIsDisplayed()
