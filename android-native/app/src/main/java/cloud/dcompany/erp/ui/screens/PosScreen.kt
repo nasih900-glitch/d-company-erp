@@ -2671,11 +2671,8 @@ private fun ProductCatalogPanel(
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     items(visibleItems, key = { it.id }) { item ->
-                        // Keep moving tiles legible without projecting the
-                        // backdrop at every new position during a scroll.
-                        val scene = if (catalogueScroll.isScrollInProgress) null
-                            else LocalWorkspaceGlassScene.current
-                        CompositionLocalProvider(LocalWorkspaceGlassScene provides scene) {
+                        // A fixed readable material keeps catalogue redraws independent of scene geometry.
+                        CompositionLocalProvider(LocalWorkspaceGlassScene provides null) {
                             MenuTile(
                                 item = item,
                                 categoryName = categoryNames[item.categoryId],
@@ -2760,15 +2757,9 @@ private fun MenuTile(
     val glassRole = if (enabled) WorkspaceGlassRole.PANEL else WorkspaceGlassRole.DISABLED
     val glass = posGlassStyle(glassRole)
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.98f else 1f, tween(Motion.fast, easing = Motion.emphasized), label = "tileScale")
     Box(
         modifier = modifier
             .height(if (compact) 112.dp else 128.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(WorkspacePanelShape)
             .posGlass(glassRole, WorkspacePanelShape),
     ) {

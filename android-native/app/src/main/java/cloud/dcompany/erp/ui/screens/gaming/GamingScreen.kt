@@ -148,6 +148,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -4612,6 +4613,7 @@ internal fun GamingStationTile(
     compactRowHeight: Dp = 60.dp,
     modifier: Modifier = Modifier,
     arranging: Boolean = false,
+    sharedPs5Artwork: ImageBitmap? = null,
 ) {
     val shouldTick = session?.status == "active" ||
         (session?.status == "starting" && session.localState == GamingSessionState.START_PENDING)
@@ -4752,7 +4754,7 @@ internal fun GamingStationTile(
                         .padding(4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    GamingStationArtwork(station.type, Modifier.fillMaxSize())
+                    GamingStationArtwork(station.type, Modifier.fillMaxSize(), sharedPs5Artwork)
                 }
                 Column(
                     Modifier.weight(1f),
@@ -4800,7 +4802,7 @@ internal fun GamingStationTile(
                     .padding(if (dense) 2.dp else Spacing.xs),
                 contentAlignment = Alignment.Center,
             ) {
-                GamingStationArtwork(station.type, Modifier.fillMaxSize())
+                GamingStationArtwork(station.type, Modifier.fillMaxSize(), sharedPs5Artwork)
             }
             Text(
                 if (dense) compactStationTitle(station.name) else station.name,

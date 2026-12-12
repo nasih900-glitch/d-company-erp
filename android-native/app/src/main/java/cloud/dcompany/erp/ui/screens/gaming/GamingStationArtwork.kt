@@ -32,10 +32,16 @@ import cloud.dcompany.erp.R
 import kotlin.math.roundToInt
 
 @Composable
-internal fun GamingStationArtwork(type: String, modifier: Modifier = Modifier) {
+internal fun GamingStationArtwork(
+    type: String,
+    modifier: Modifier = Modifier,
+    sharedPs5Artwork: ImageBitmap? = null,
+) {
     val kind = remember(type) { stationFilterId(type) }
     val ink = MaterialTheme.colorScheme.onSurface
-    val brand = if (kind == "ps5") ImageBitmap.imageResource(R.drawable.station_ps5_original) else null
+    val brand = if (kind == "ps5") {
+        sharedPs5Artwork ?: ImageBitmap.imageResource(R.drawable.station_ps5_original)
+    } else null
     val vector = when (kind) {
         "racing" -> Icons.Outlined.Speed
         "streaming" -> Icons.Outlined.LiveTv

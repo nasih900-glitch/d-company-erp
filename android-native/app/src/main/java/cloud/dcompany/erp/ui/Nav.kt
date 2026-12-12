@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
@@ -1159,12 +1160,11 @@ private fun ControlDeckBottomNavigation(
         Destination.Shift,
     ).filter(destinations::contains)
     val moreSelected = current !in primary
-    // Four destinations plus More fit at 5×142dp + 4×5dp = 730dp. Below
-    // that width each tab flexes instead of clipping the portrait dock.
-    val fixedTabWidth = availableWidth >= 730.dp
-    val inlineTabs = compactViewport && availableWidth >= 730.dp
+    val tabCount = primary.size + 1
+    val dockWidth = minOf((availableWidth - 24.dp).coerceAtLeast(0.dp), 128.dp * tabCount + 16.dp)
+    val inlineTabs = dockWidth / tabCount >= 128.dp * density.fontScale.coerceAtLeast(1f)
     val tabHeight = if (inlineTabs) {
-        maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight)
+        48.dp
     } else {
         maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight + 8.dp)
     }
@@ -1174,73 +1174,64 @@ private fun ControlDeckBottomNavigation(
             WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom).getBottom(this),
         ).toDp()
     }
-    val dockHeight = maxOf(if (compactViewport) CompactUtilityHeight else 62.dp, tabHeight + bottomInset)
+    val bottomGap = 6.dp
+    val dockHeight = maxOf(
+        if (compactViewport) CompactUtilityHeight else 62.dp,
+        tabHeight + bottomInset + bottomGap,
+    )
+    val capsuleShape = RoundedCornerShape(28.dp)
     val selectedContent = Color(0xFFFFDA91)
     val normalContent = Color(0xFFCFDAE3)
     Box(Modifier.fillMaxWidth().height(dockHeight).testTag("workspace-bottom-dock-host")) {
-      Box(
-          Modifier.fillMaxSize()
-              .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-              .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)),
-      ) {
-      Box(
-          Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(tabHeight)
-              .background(
-                  Brush.verticalGradient(
-                      listOf(
-                          Color(0xFF223547).copy(alpha = .88f),
-                          Color(0xFF142232).copy(alpha = .92f),
-                      ),
-                  ),
-              )
-              .border(1.dp, Color(0xFFB5C8D8).copy(alpha = .32f))
-              .testTag("workspace-bottom-dock"),
-      ) {
-      Row(
-        Modifier.fillMaxSize()
-            .padding(horizontal = if (fixedTabWidth) 0.dp else 4.dp),
-        horizontalArrangement = if (fixedTabWidth) {
-            Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
-        } else {
-            Arrangement.spacedBy(5.dp)
-        },
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        primary.forEach { destination ->
-            ControlDeckTab(
-                modifier = if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f),
-                selected = destination == current,
-                icon = destination.icon,
-                label = executiveRailVisibleLabel(destination),
-                contentDescription = "${destination.label}. ${destination.description}",
-                testTag = "workspace-dock-${destination.name}",
-                labelTag = "workspace-dock-label-${destination.name}",
-                inline = inlineTabs,
-                selectedContent = selectedContent,
-                normalContent = normalContent,
-                onClick = { onSelect(destination) },
-            )
+        Box(
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom))
+                .padding(bottom = bottomGap),
+        ) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).width(dockWidth).height(tabHeight)
+                    .clip(capsuleShape)
+                    .background(Color(0xFF142232))
+                    .border(1.dp, Color(0xFFB5C8D8).copy(alpha = .20f), capsuleShape)
+                    .testTag("workspace-bottom-dock")
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                primary.forEach { destination ->
+                    ControlDeckTab(
+                        modifier = Modifier.weight(1f),
+                        selected = destination == current,
+                        icon = destination.icon,
+                        label = executiveRailVisibleLabel(destination),
+                        contentDescription = "${destination.label}. ${destination.description}",
+                        testTag = "workspace-dock-${destination.name}",
+                        labelTag = "workspace-dock-label-${destination.name}",
+                        inline = inlineTabs,
+                        selectedContent = selectedContent,
+                        normalContent = normalContent,
+                        onClick = { onSelect(destination) },
+                    )
+                }
+                ControlDeckTab(
+                    modifier = Modifier.weight(1f),
+                    selected = moreSelected,
+                    icon = Icons.Filled.MoreVert,
+                    label = "More",
+                    contentDescription = if (moreSelected) {
+                        "More modules. ${current.label} selected"
+                    } else {
+                        "More modules"
+                    },
+                    testTag = "workspace-more-modules",
+                    labelTag = "workspace-dock-label-More",
+                    inline = inlineTabs,
+                    selectedContent = selectedContent,
+                    normalContent = normalContent,
+                    onClick = onOpenMore,
+                )
+            }
         }
-        ControlDeckTab(
-            modifier = if (fixedTabWidth) Modifier.width(142.dp) else Modifier.weight(1f),
-            selected = moreSelected,
-            icon = Icons.Filled.MoreVert,
-            label = "More",
-            contentDescription = if (moreSelected) {
-                "More modules. ${current.label} selected"
-            } else {
-                "More modules"
-            },
-            testTag = "workspace-more-modules",
-            labelTag = "workspace-dock-label-More",
-            inline = inlineTabs,
-            selectedContent = selectedContent,
-            normalContent = normalContent,
-            onClick = onOpenMore,
-        )
-      }
-      }
-      }
     }
 }
 
@@ -1267,19 +1258,18 @@ private fun ControlDeckTab(
                 this.contentDescription = contentDescription
                 this.selected = selected
             }
-            .padding(horizontal = Spacing.sm, vertical = 4.dp)
-            .clip(Radius.shapeMd)
-            .background(if (selected) Color(0xFF38372F) else Color.Transparent)
-            .padding(horizontal = Spacing.xs),
+            .padding(horizontal = 3.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (selected) Color(0xFF3D382B) else Color.Transparent)
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (inline) {
             Row(
-                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp).testTag("$testTag-icon"))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     label,
@@ -1288,7 +1278,7 @@ private fun ControlDeckTab(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).testTag(labelTag),
+                    modifier = Modifier.testTag(labelTag),
                 )
             }
         } else {
@@ -1297,7 +1287,7 @@ private fun ControlDeckTab(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp).testTag("$testTag-icon"))
                 Spacer(Modifier.height(2.dp))
                 Text(
                     label,

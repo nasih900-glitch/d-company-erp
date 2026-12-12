@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import cloud.dcompany.erp.R
 import cloud.dcompany.erp.ui.ReviewLayoutController
 import cloud.dcompany.erp.ui.StationFloorPosition
 import kotlin.math.roundToInt
@@ -100,6 +103,9 @@ internal fun GamingStationFloor(
     minimumHeight: Dp = 0.dp,
 ) {
     val editing = !layout.state.locked
+    val sharedPs5Artwork = if (stations.any { stationFilterId(it.type) == "ps5" }) {
+        ImageBitmap.imageResource(R.drawable.station_ps5_original)
+    } else null
     val density = LocalDensity.current
     val indexById = remember(orderedIds) { orderedIds.withIndex().associate { it.value to it.index } }
     BoxWithConstraints(modifier.fillMaxWidth().testTag("gaming-station-floor")) {
@@ -184,6 +190,7 @@ internal fun GamingStationFloor(
                             onSelect = { if (editing) latestBringForward(station.id) else onSelect(station.id) },
                             compact = true, dense = true, compactHeight = true,
                             compactRowHeight = tileHeight, arranging = editing,
+                            sharedPs5Artwork = sharedPs5Artwork,
                             modifier = Modifier.fillMaxSize().then(accessibleMoves),
                         )
                     }

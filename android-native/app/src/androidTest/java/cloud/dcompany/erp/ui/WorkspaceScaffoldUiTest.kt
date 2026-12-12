@@ -1186,6 +1186,38 @@ class WorkspaceScaffoldUiTest {
         val layout = ReviewLayoutController(ReviewLayoutSnapshot(useBottomDock = true)) {}
         render(width = 1_200.dp, height = 776.dp, fontScale = 1f, reviewLayout = layout)
         assertCompactDockGeometry()
+        assertDockIconLabelArrangement(inline = true)
+    }
+
+    @Test
+    fun scaledTabletDockStacksLabelsInsideTheSameCapsule() {
+        assertRequestedDisplayHost()
+        val layout = ReviewLayoutController(ReviewLayoutSnapshot(useBottomDock = true)) {}
+        render(width = 1_200.dp, height = 776.dp, fontScale = 1.3f, reviewLayout = layout)
+        assertCompactDockGeometry()
+        assertDockIconLabelArrangement(inline = false)
+    }
+
+    private fun assertDockIconLabelArrangement(inline: Boolean) {
+        listOf("Dashboard", "Gaming", "Pos", "Shift", "More").forEach { label ->
+            val control = if (label == "More") "workspace-more-modules" else "workspace-dock-$label"
+            val icon = compose.onNodeWithTag("$control-icon", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            val text = compose.onNodeWithTag("workspace-dock-label-$label", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            val item = compose.onNodeWithTag(control).getUnclippedBoundsInRoot()
+            assertTextDoesNotOverflow("workspace-dock-label-$label")
+            if (inline) {
+                assertEquals(icon.center.y.value.toDouble(), text.center.y.value.toDouble(), 1.0)
+                assertTrue("Inline labels must follow their icons", text.left >= icon.right)
+                assertEquals(
+                    "Each icon and label group must be centered",
+                    item.center.x.value.toDouble(), ((icon.left + text.right) / 2).value.toDouble(), 1.0,
+                )
+            } else {
+                assertTrue("Scaled labels must stack below icons", text.top >= icon.bottom)
+            }
+        }
     }
 
     @Test
@@ -1221,13 +1253,18 @@ class WorkspaceScaffoldUiTest {
         assertTrue("compact header must retain a 48dp touch-safe row", header.bottom - header.top >= 48.dp)
         assertTrue("compact dock controls must retain a 48dp touch-safe row", dock.bottom - dock.top >= 48.dp)
         assertTrue("compact dock controls must remain inside their host: $dock vs $dockHost", dock.bottom <= dockHost.bottom)
-        if (bottomInsetDp > 0f) {
-            assertEquals(
-                "dock tint must stop before the mandatory gesture reserve",
-                (dockHost.bottom.value - bottomInsetDp).toDouble(),
-                dock.bottom.value.toDouble(),
-                1.5,
-            )
+        assertTrue("The capsule must leave room at both sides", dock.left >= dockHost.left + 12.dp && dock.right <= dockHost.right - 12.dp)
+        assertTrue("The five-tab capsule must stay bounded", dock.width <= 680.dp)
+        assertEquals("The capsule must be centered", dockHost.center.x.value.toDouble(), dock.center.x.value.toDouble(), 1.0)
+        assertEquals(
+            "The capsule must leave breathing room above the gesture reserve",
+            (dockHost.bottom.value - bottomInsetDp - 6f).toDouble(),
+            dock.bottom.value.toDouble(),
+            1.5,
+        )
+        listOf("Dashboard", "Gaming", "Pos", "Shift", "More").forEach { label ->
+            val control = if (label == "More") "workspace-more-modules" else "workspace-dock-$label"
+            compose.onNodeWithTag(control).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         }
         compose.onNodeWithContentDescription("Connection status: No internet. Open connection details")
             .assertIsDisplayed()
@@ -1274,6 +1311,7 @@ class WorkspaceScaffoldUiTest {
             awaitScene("compact-nav-dark", 101L)
             val darkHeader = compactSurfaceSample("workspace-header")
             val darkDock = compactSurfaceSample("workspace-bottom-dock")
+            val darkCorner = compactSurfaceSample("workspace-bottom-dock", roundedCorner = true)
             assertCompactNavigationLabelsAndContrast(appearance, current.value)
             // Home's appearance and online controls also use translucent surfaces.
             compose.runOnIdle {
@@ -1298,8 +1336,11 @@ class WorkspaceScaffoldUiTest {
             awaitScene("compact-nav-bright", 102L)
             val brightHeader = compactSurfaceSample("workspace-header")
             val brightDock = compactSurfaceSample("workspace-bottom-dock")
+            val brightCorner = compactSurfaceSample("workspace-bottom-dock", roundedCorner = true)
             assertTrue("Compact header must project both ready scenes", colorDistance(darkHeader, brightHeader) >= 12)
-            assertTrue("Compact dock must retain a visible tint of the ready workspace scene", colorDistance(darkDock, brightDock) >= 12)
+            assertTrue("Rounded capsule corners must expose the workspace scene", colorDistance(darkCorner, brightCorner) >= 12)
+            assertEquals("Dock material must remain consistent across workspace scenes", darkDock, brightDock)
+            assertTrue("Dock must use its navy material", colorDistance(brightDock, AndroidColor.rgb(20, 34, 50)) <= 3)
             assertCompactNavigationLabelsAndContrast(appearance, current.value)
             compose.onNodeWithTag("workspace-dock-Pos").performClick()
             compose.onNodeWithText("Pos count 0").assertIsDisplayed()
@@ -1395,12 +1436,13 @@ class WorkspaceScaffoldUiTest {
         }
     }
 
-    private fun compactSurfaceSample(tag: String): Int {
+    private fun compactSurfaceSample(tag: String, roundedCorner: Boolean = false): Int {
         val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         return try {
-            // Outside the child controls and below the single-contour top edge.
-            bitmap.getPixel((bounds.left + 3f).roundToInt(), (bounds.top + 3f).roundToInt())
+            val x = if (tag == "workspace-bottom-dock" && !roundedCorner) bounds.center.x else bounds.left + 3f
+            // The top center samples navy above the inset highlight; the corner samples clear artwork.
+            bitmap.getPixel(x.roundToInt(), (bounds.top + 3f).roundToInt())
         } finally {
             bitmap.recycle()
         }
