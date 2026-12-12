@@ -1,6 +1,7 @@
 package cloud.dcompany.erp.ui.screens.gaming
 
 import androidx.activity.ComponentActivity
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
@@ -13,31 +14,120 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import cloud.dcompany.erp.ui.ReviewLayoutController
 import cloud.dcompany.erp.ui.ReviewLayoutSnapshot
 import cloud.dcompany.erp.ui.StationFloorPosition
 import cloud.dcompany.erp.ui.theme.DCompanyTheme
+import cloud.dcompany.erp.ui.theme.AppearancePreference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class GamingStationFloorUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun idleFloorLayoutKeepsCardPixelsArtworkBoundsAndClickIntent() {
+        data class Case(
+            val station: Station,
+            val width: Dp,
+            val fontScale: Float,
+            val direction: LayoutDirection,
+            val appearance: AppearancePreference,
+        )
+        val cases = listOf(
+            Case(Station("idle", "PS", "North console", "ps5", 12_000), 238.dp, 1f,
+                LayoutDirection.Ltr, AppearancePreference.Night),
+            Case(Station("idle", "ST", "A longer streaming booth name", "streaming", 12_000), 170.5.dp, 1.3f,
+                LayoutDirection.Rtl, AppearancePreference.Day),
+            Case(Station("idle", "VR", "North VR pod", "vr", 12_000, isActive = false), 238.dp, 1.3f,
+                LayoutDirection.Ltr, AppearancePreference.Night),
+            Case(Station("idle", "ST", "Streaming booth", "streaming", 12_000), 170.5.dp, 1f,
+                LayoutDirection.Rtl, AppearancePreference.Night),
+        )
+        val current = mutableStateOf(cases.first())
+        val lean = mutableStateOf(false)
+        val clock = mutableLongStateOf(0L)
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            val density = LocalDensity.current
+            val case = current.value
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, case.fontScale),
+                LocalLayoutDirection provides case.direction,
+                LocalGamingLockedFloor provides lean.value,
+            ) {
+                DCompanyTheme(case.appearance) {
+                    val height = 117.dp * case.fontScale.coerceAtLeast(1f)
+                    Box(Modifier.width(case.width).height(height)) {
+                        GamingStationTile(
+                            station = case.station, session = null, sessionAddons = emptyList(),
+                            packages = emptyList(), wallClock = clock, selected = false, focused = false,
+                            combinedBillSnapshotMinor = null, onSelect = { opened += case.station.id },
+                            compact = true, dense = true, compactHeight = true,
+                            compactRowHeight = height, modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+        fun snapshot(): Pair<IntSize, IntArray> {
+            val captured = compose.onNodeWithTag("gaming-station-idle").captureToImage().asAndroidBitmap()
+            val readable = if (captured.config == Bitmap.Config.HARDWARE) {
+                checkNotNull(captured.copy(Bitmap.Config.ARGB_8888, false))
+            } else captured
+            return try {
+                val pixels = IntArray(readable.width * readable.height)
+                readable.getPixels(pixels, 0, readable.width, 0, 0, readable.width, readable.height)
+                IntSize(readable.width, readable.height) to pixels
+            } finally {
+                readable.recycle()
+                if (readable !== captured) captured.recycle()
+            }
+        }
+        cases.forEach { case ->
+            compose.runOnIdle { current.value = case; lean.value = false; opened.clear() }
+            compose.mainClock.advanceTimeBy(1_000L)
+            compose.waitForIdle()
+            val card = compose.onNodeWithTag("gaming-station-idle").assertHasClickAction()
+            val description = card.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+            val original = snapshot()
+            val artTag = "gaming-station-mark-" + stationFilterId(case.station.type)
+            val originalArt = compose.onNodeWithTag(artTag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            compose.runOnIdle { lean.value = true }
+            val optimized = snapshot()
+            assertEquals("Card dimensions must match for $case", original.first, optimized.first)
+            assertArrayEquals("Idle card pixels must match for $case", original.second, optimized.second)
+            assertEquals(originalArt, compose.onNodeWithTag(artTag, useUnmergedTree = true).getUnclippedBoundsInRoot())
+            assertEquals(description, card.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+            card.assertHasClickAction().performClick()
+            compose.runOnIdle { lean.value = false }
+            card.assertHasClickAction().performClick()
+            compose.runOnIdle { assertEquals(listOf(case.station.id, case.station.id), opened) }
+        }
+    }
 
     @Test
     fun sharedViewportMatchesOriginalFloorGeometryForSavedAndDefaultPositions() {

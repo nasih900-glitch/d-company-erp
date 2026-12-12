@@ -20,6 +20,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -51,6 +53,9 @@ import cloud.dcompany.erp.R
 import cloud.dcompany.erp.ui.ReviewLayoutController
 import cloud.dcompany.erp.ui.StationFloorPosition
 import kotlin.math.roundToInt
+
+/** Decoration eligibility is confined to the locked, explicitly sized floor. */
+internal val LocalGamingLockedFloor = staticCompositionLocalOf { false }
 
 @Composable
 internal fun GamingFloorControls(
@@ -287,20 +292,22 @@ private fun LockedGamingStationFloor(
             Layout(
                 modifier = Modifier.fillMaxWidth().verticalScroll(scrollState).clipToBounds(),
                 content = {
-                    placedStations.forEach { station ->
-                        key(station.id) {
-                            val session = state.activeFor(station.id)
-                            GamingStationTile(
-                                station = station, session = session, sessionAddons = session?.let(state::addonsFor).orEmpty(),
-                                packages = state.packages, wallClock = wallClock,
-                                selected = false, focused = station.id == focusedId,
-                                combinedBillSnapshotMinor = session?.let(state::pendingBillSnapshotMinor),
-                                onSelect = { onSelect(station.id) },
-                                compact = true, dense = true, compactHeight = true,
-                                compactRowHeight = tileHeight, arranging = false,
-                                sharedPs5Artwork = sharedPs5Artwork,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                    CompositionLocalProvider(LocalGamingLockedFloor provides true) {
+                        placedStations.forEach { station ->
+                            key(station.id) {
+                                val session = state.activeFor(station.id)
+                                GamingStationTile(
+                                    station = station, session = session, sessionAddons = session?.let(state::addonsFor).orEmpty(),
+                                    packages = state.packages, wallClock = wallClock,
+                                    selected = false, focused = station.id == focusedId,
+                                    combinedBillSnapshotMinor = session?.let(state::pendingBillSnapshotMinor),
+                                    onSelect = { onSelect(station.id) },
+                                    compact = true, dense = true, compactHeight = true,
+                                    compactRowHeight = tileHeight, arranging = false,
+                                    sharedPs5Artwork = sharedPs5Artwork,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
                 },

@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ScrollState
@@ -170,6 +171,7 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -187,6 +189,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -4890,7 +4893,18 @@ internal fun GamingStationTile(
                 horizontal = Spacing.sm,
                 vertical = if (dense || compactHeight) Spacing.xs else Spacing.sm,
             )
-    if (compactHeight) {
+    if (LocalGamingLockedFloor.current && session == null && compact && dense && compactHeight &&
+        !arranging && !startsSessionOnTap && compactRowHeight >= 80.dp
+    ) {
+        GamingIdleFloorTile(
+            type = station.type,
+            title = compactStationTitle(station.name),
+            status = tileStatusLabel,
+            statusColor = tileStatusColor,
+            sharedPs5Artwork = sharedPs5Artwork,
+            modifier = tileModifier.fillMaxSize(),
+        )
+    } else if (compactHeight) {
         Row(
             tileModifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -5024,6 +5038,85 @@ internal fun GamingStationTile(
         }
     }
 
+}
+
+/** The locked floor's idle card uses the same primitive alignment and spacing as its Row/Column form. */
+@Composable
+private fun GamingIdleFloorTile(
+    type: String,
+    title: String,
+    status: String,
+    statusColor: Color,
+    sharedPs5Artwork: ImageBitmap?,
+    modifier: Modifier,
+) {
+    val titleStyle = MaterialTheme.typography.titleSmall.copy(
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val statusStyle = MaterialTheme.typography.labelSmall.copy(
+        color = statusColor,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val artSpacing = Arrangement.spacedBy(Spacing.sm)
+    val textSpacing = Arrangement.spacedBy(2.dp)
+    val statusSpacing = Arrangement.spacedBy(Spacing.xs)
+    Layout(
+        modifier = modifier,
+        content = {
+            GamingStationArtwork(
+                type,
+                Modifier.size(44.dp).clip(Radius.shapeSm)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(4.dp).fillMaxSize(),
+                sharedPs5Artwork,
+            )
+            BasicText(title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Canvas(Modifier.size(8.dp)) { drawCircle(statusColor) }
+            BasicText(status, style = statusStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val art = measurables[0].measure(loose)
+        val columnWidth = (width - art.width - Spacing.sm.roundToPx()).coerceAtLeast(0)
+        val titleText = measurables[1].measure(loose.copy(maxWidth = columnWidth))
+        val statusHeightBudget = (height - titleText.height - 2.dp.roundToPx()).coerceAtLeast(0)
+        val dot = measurables[2].measure(
+            Constraints(maxWidth = columnWidth, maxHeight = statusHeightBudget),
+        )
+        val statusText = measurables[3].measure(
+            Constraints(
+                maxWidth = (columnWidth - dot.width - Spacing.xs.roundToPx()).coerceAtLeast(0),
+                maxHeight = statusHeightBudget,
+            ),
+        )
+        val statusHeight = maxOf(dot.height, statusText.height)
+        val columnHeight = (titleText.height + 2.dp.roundToPx() + statusHeight).coerceAtMost(height)
+        val rowPositions = IntArray(2)
+        with(artSpacing) { arrange(width, intArrayOf(art.width, columnWidth), layoutDirection, rowPositions) }
+        val textPositions = IntArray(2)
+        with(textSpacing) { arrange(columnHeight, intArrayOf(titleText.height, statusHeight), textPositions) }
+        val statusPositions = IntArray(2)
+        with(statusSpacing) { arrange(columnWidth, intArrayOf(dot.width, statusText.width), layoutDirection, statusPositions) }
+        val columnTop = Alignment.CenterVertically.align(columnHeight, height)
+        layout(width, height) {
+            art.place(rowPositions[0], Alignment.CenterVertically.align(art.height, height))
+            titleText.place(
+                rowPositions[1] + Alignment.Start.align(titleText.width, columnWidth, layoutDirection),
+                columnTop + textPositions[0],
+            )
+            dot.place(
+                rowPositions[1] + statusPositions[0],
+                columnTop + textPositions[1] + Alignment.CenterVertically.align(dot.height, statusHeight),
+            )
+            statusText.place(
+                rowPositions[1] + statusPositions[1],
+                columnTop + textPositions[1] + Alignment.CenterVertically.align(statusText.height, statusHeight),
+            )
+        }
+    }
 }
 
 @Composable
