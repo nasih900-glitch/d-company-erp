@@ -27,6 +27,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -117,13 +119,25 @@ class GamingDraftRecreationUiTest {
         }
     }
 
+    private fun addPlayerControl() = if (
+        compose.onAllNodesWithContentDescription("Add player").fetchSemanticsNodes().isNotEmpty()
+    ) compose.onNodeWithContentDescription("Add player") else compose.onNodeWithText("Add player")
+
+    private fun assertFourPlayers() {
+        if (compose.onAllNodesWithTag("gaming-booked-player-count").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("gaming-booked-player-count").performScrollTo().assertTextEquals("4/4")
+        } else {
+            compose.onNodeWithTag("gaming-mode-dual").performScrollTo().assertTextEquals("Dual 4")
+        }
+    }
+
     private fun chooseDualFourSixty() {
         compose.onNodeWithTag("gaming-station-ps5-2").performClick()
-        compose.onNodeWithText("Dual · 2+ players").performScrollTo().performClick()
-        repeat(2) { compose.onNodeWithText("Add player").performScrollTo().performClick() }
-        compose.onNodeWithText("Dual · 2+ players").performScrollTo().assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithTag("gaming-booked-player-count").performScrollTo().assertTextEquals("4/4")
-        compose.onNodeWithText("Add player").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("gaming-mode-dual").performScrollTo().performClick()
+        repeat(2) { addPlayerControl().performScrollTo().performClick() }
+        compose.onNodeWithTag("gaming-mode-dual").performScrollTo().assertIsDisplayed().assertIsSelected()
+        assertFourPlayers()
+        addPlayerControl().performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithText("2 extra controllers · 60.00 surcharge").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Choose 60 minutes, 210.00").assertDoesNotExist()
         compose.onNodeWithContentDescription("Session duration dial").performTouchInput {
@@ -220,7 +234,7 @@ class GamingDraftRecreationUiTest {
         compose.onNodeWithTag("gaming-start-action").assertDoesNotExist()
         compose.onNodeWithTag("gaming-station-ps5-2").performClick()
         assertStartAction("Start 60 min · 210.00", "ps5-2")
-        compose.onNodeWithTag("gaming-booked-player-count").performScrollTo().assertTextEquals("4/4")
+        assertFourPlayers()
     }
 
     @Test fun realActivityRecreationRestoresStationAndTariffAfterInitialEmptyCatalogue() {
@@ -231,9 +245,9 @@ class GamingDraftRecreationUiTest {
         compose.onNodeWithTag("gaming-start-action").assertDoesNotExist()
         compose.runOnIdle { assertEquals("ps5-2", selectedId); projection.value = loaded }
         assertStartAction("Start 60 min · 210.00", "ps5-2")
-        compose.onNodeWithText("Dual · 2+ players").performScrollTo().assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithTag("gaming-booked-player-count").performScrollTo().assertTextEquals("4/4")
-        compose.onNodeWithText("Add player").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("gaming-mode-dual").performScrollTo().assertIsDisplayed().assertIsSelected()
+        assertFourPlayers()
+        addPlayerControl().performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithText("2 extra controllers · 60.00 surcharge").performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
             assertEquals("ps5-2", selectedId)

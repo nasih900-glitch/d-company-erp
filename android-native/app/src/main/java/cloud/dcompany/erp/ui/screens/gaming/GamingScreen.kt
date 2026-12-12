@@ -2727,6 +2727,9 @@ private fun ColumnScope.GamingCommandTableOwner(
                     inlinePanel == "drinks" -> "drinks"
                     else -> "session"
                 }
+                val compactMeasuredStartControls = fixedTabletWorkspace &&
+                    requiresCanonicalGamingTariff(selectedStation.type) &&
+                    density.fontScale <= 1.15f && stableExpansionHeight <= 320.dp
                 val pinStartPrimaryAction = fixedTabletWorkspace &&
                     detailContentKey == "start" && selectedStation.isActive
                 val pinStopPrimaryAction = selectedWorkspaceGeometry.fourZone &&
@@ -2798,7 +2801,7 @@ private fun ColumnScope.GamingCommandTableOwner(
                             selectionState = startSelection,
                             externallyHostedDial = true,
                             pinActions = pinStartPrimaryAction,
-                            compactEmbeddedControls = compactBlockedStartControls,
+                            compactEmbeddedControls = compactBlockedStartControls || compactMeasuredStartControls,
                             workspaceRelocation = relocateSelectedWorkspace,
                             workspaceViewportSize = boardViewportSize,
                             workspaceExpansionHeight = expansionHeight,
@@ -5106,8 +5109,8 @@ private fun GamingIdleFloorTile(
         content = {
             GamingStationArtwork(
                 type,
-                Modifier.size(44.dp).clip(Radius.shapeSm)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                Modifier.size(44.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, Radius.shapeSm)
                     .padding(4.dp).fillMaxSize(),
                 sharedPs5Artwork,
             )
@@ -9177,7 +9180,7 @@ internal fun StartSessionEditor(
                     onClick = { playerCount = 1 },
                     label = { Text(if (compactEmbeddedPlayers) "Single" else "Single · 1 player") },
                     colors = gamingPackageChipColors(),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("gaming-mode-single"),
                 )
                 if (maximumPlayers >= 2) FilterChip(
                     selected = playerCount >= 2,
@@ -9186,7 +9189,7 @@ internal fun StartSessionEditor(
                         if (playerCount > 2) "Dual $playerCount" else "Dual"
                     } else "Dual · 2+ players") },
                     colors = gamingPackageChipColors(),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("gaming-mode-dual"),
                 )
                 if (compactEmbeddedPlayers) IconButton(
                     onClick = { playerCount = (playerCount + 1).coerceAtMost(maximumPlayers) },
@@ -9289,7 +9292,7 @@ internal fun StartSessionEditor(
                     name = ""
                     phone = ""
                 }) { Text(if (customerMode == "search") "Add new" else "Saved customer") }
-            } else Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            } else if (!compactEmbeddedCustomer) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 FilterChip(
                     selected = customerMode == "search",
                     onClick = {

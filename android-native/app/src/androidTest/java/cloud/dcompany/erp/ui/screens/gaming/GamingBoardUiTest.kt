@@ -1748,7 +1748,7 @@ class GamingBoardUiTest {
         compose.runOnIdle { assertEquals(1, customerPrepareCalls) }
         capture("gaming-same-screen-selected-expansion.png")
 
-        val dual = compose.onNodeWithText("Dual · 2+ players").performScrollTo()
+        val dual = compose.onNodeWithTag("gaming-mode-dual").performScrollTo()
         captureDetailTargetBeforeAssert(
             "gaming-r7-4-board-dual-before-assert", "gaming-fixture-root", "dual", dual,
         )
@@ -2649,6 +2649,15 @@ class GamingBoardUiTest {
 
     @Test
     fun shortLandscapeFloorTapRevealsWholeDialCustomerAndStartWithoutSwiping() {
+        assertFloorTapControlsVisible(960, 600)
+    }
+
+    @Test
+    fun nativeLandscapeFloorTapRevealsWholeDialCustomerAndStartWithoutSwiping() {
+        assertFloorTapControlsVisible(1_200, 800)
+    }
+
+    private fun assertFloorTapControlsVisible(viewportWidth: Int, viewportHeight: Int) {
         val stations = (1..3).map { Station("ps5-$it", "PS5-$it", "PS5 Station $it", "ps5", 12_000) }
         val state = GamingUiState(
             catalogueLoaded = true, stations = stations,
@@ -2665,7 +2674,7 @@ class GamingBoardUiTest {
         compose.setContent {
             val density = LocalDensity.current
             val configuration = Configuration(LocalConfiguration.current).apply {
-                screenWidthDp = 960; screenHeightDp = 600; orientation = Configuration.ORIENTATION_LANDSCAPE
+                screenWidthDp = viewportWidth; screenHeightDp = viewportHeight; orientation = Configuration.ORIENTATION_LANDSCAPE
             }
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
@@ -2677,7 +2686,7 @@ class GamingBoardUiTest {
                     val layout = remember {
                         ReviewLayoutController(ReviewLayoutSnapshot(locked = true, useBottomDock = true)) {}
                     }
-                    Box(Modifier.width(960.dp).height(600.dp).testTag("short-floor-workspace")) {
+                    Box(Modifier.width(viewportWidth.dp).height(viewportHeight.dp).testTag("short-floor-workspace")) {
                         WorkspaceScaffold(
                             destinations = listOf(Destination.Gaming, Destination.Pos, Destination.Shift),
                             currentDestination = Destination.Gaming, employeeName = "Fixture cashier",
@@ -2723,7 +2732,13 @@ class GamingBoardUiTest {
             val right = viewports.minOf { it.right }
             listOf(dial, search, startAction).all { node ->
                 val bounds = node.getUnclippedBoundsInRoot()
-                bounds.top >= top - 1.dp && bounds.bottom <= bottom + 1.dp &&
+                val measured = node.fetchSemanticsNode()
+                val clipped = measured.boundsInRoot
+                measured.size.width > 0 && measured.size.height > 0 &&
+                    clipped.width > 0f && clipped.height > 0f &&
+                    abs(clipped.width - measured.size.width) <= 1f &&
+                    abs(clipped.height - measured.size.height) <= 1f &&
+                    bounds.top >= top - 1.dp && bounds.bottom <= bottom + 1.dp &&
                     bounds.left >= left - 1.dp && bounds.right <= right + 1.dp
             }
         }.getOrDefault(false)
@@ -2731,9 +2746,11 @@ class GamingBoardUiTest {
         dial.assertIsDisplayed()
         search.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         startAction.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Add new customer").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Saved customer").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, mutations) }
         compose.onNodeWithTag("till-current-operator").assertIsDisplayed()
-        capture("gaming-short-floor-tap-first-viewport.png", "short-floor-tap")
+        capture("gaming-floor-tap-first-viewport-${viewportWidth}x${viewportHeight}.png", "floor-tap-first-viewport")
     }
 
     @Test
