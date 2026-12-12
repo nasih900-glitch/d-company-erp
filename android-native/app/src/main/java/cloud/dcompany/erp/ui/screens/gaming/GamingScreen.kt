@@ -2084,7 +2084,6 @@ internal fun gamingDurationRemainingFraction(bookedMillis: Long, playedMillis: L
         .coerceIn(0f, 1f)
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun GamingCommandWorkspace(
     state: GamingUiState,
@@ -2330,6 +2329,7 @@ internal fun GamingCommandWorkspace(
 }
 
 /** The table is deferred until requested, then retains the existing draft and effect lifetime. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ColumnScope.GamingCommandTableOwner(
     renderTable: Boolean,
