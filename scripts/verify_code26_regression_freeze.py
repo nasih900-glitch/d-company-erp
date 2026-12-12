@@ -4286,7 +4286,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/PosScreen.kt': '6f072040e963b8a8eef628364efd8092bba205bc282db1ded9fab68709dfeb0d',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingScreen.kt': '03f6c4354385de40aa730594f738a95957f773e24d58e1a75a53684d19caafad',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingStationArtwork.kt': '3533d5bf37958fc662b47010cfcfdd0474545f16c0d90c04566d82791461e01a',
-    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingStationFloor.kt': '505f687346a1bc6a6a7a71a59c38008ccf082c407d34b5b1f430745bbadb54bc',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingStationFloor.kt': '28286696d65d2292b684879c9f27c2ed30495be58dcfead3685798c83dc093fd',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomeFinish.kt': '609ab180c9efbacef76ac4828e240471b8f3ecb0c0ec2fdda088b03790f5884d',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomeScreen.kt': 'd29e905ddc656a99fa02e5d4151e66742f37dcda82b1023cc48bb822e42c0488',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/shift/ShiftScreen.kt': '7ea56c9ff994dcc38619b5c809adda41a112875c64ae1034f4699cb867b09d50',

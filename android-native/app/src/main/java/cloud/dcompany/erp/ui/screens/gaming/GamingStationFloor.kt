@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import cloud.dcompany.erp.R
@@ -315,10 +316,15 @@ private fun LockedGamingStationFloor(
                         val stationId = placedStations[index].id
                         val point = savedPositions[stationId]
                             ?: geometry.defaultPosition(indexById.getValue(stationId))
-                        // Absolute placement matches the original floor in both LTR and RTL.
+                        // Box first aligns the card to logical TopStart, then applies its absolute offset.
+                        val base = Alignment.TopStart.align(
+                            IntSize(card.width, card.height),
+                            IntSize(constraints.maxWidth, geometry.floorHeight.roundToPx()),
+                            layoutDirection,
+                        )
                         card.place(
-                            (point.xFraction * geometry.xTravel).roundToInt(),
-                            (point.yFraction * geometry.yTravel).roundToInt(),
+                            base.x + (point.xFraction * geometry.xTravel).roundToInt(),
+                            base.y + (point.yFraction * geometry.yTravel).roundToInt(),
                             zIndex = if (frontId == stationId) 1f else 0f,
                         )
                     }
