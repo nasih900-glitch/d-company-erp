@@ -2659,6 +2659,9 @@ private fun ColumnScope.GamingCommandTableOwner(
                     }
                 }
                 }
+                val compactMeasuredStartControls = fixedTabletWorkspace &&
+                    requiresCanonicalGamingTariff(selectedStation.type) &&
+                    density.fontScale <= 1.15f && stableExpansionHeight <= 320.dp
                 val details: @Composable (Modifier) -> Unit = { detailModifier ->
                 Column(
                     detailModifier
@@ -2673,17 +2676,19 @@ private fun ColumnScope.GamingCommandTableOwner(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(
-                            if (selectedSession == null) {
-                                "Available · select a published duration"
-                            } else {
-                                selectedHeroPresentation?.statusLabel
-                                    ?: selectedSession.status.replaceFirstChar(Char::titlecase)
-                            },
-                            modifier = Modifier.testTag("gaming-selected-status"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        if (!(compactMeasuredStartControls && selectedSession == null && selectedStation.isActive)) {
+                            Text(
+                                if (selectedSession == null) {
+                                    "Available · select a published duration"
+                                } else {
+                                    selectedHeroPresentation?.statusLabel
+                                        ?: selectedSession.status.replaceFirstChar(Char::titlecase)
+                                },
+                                modifier = Modifier.testTag("gaming-selected-status"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
                         if (stackedLayout && selectedSession == null) {
                             durationChoices.firstOrNull {
                                 it.packageId == startSelection.selectedPackageId.value
@@ -2727,9 +2732,6 @@ private fun ColumnScope.GamingCommandTableOwner(
                     inlinePanel == "drinks" -> "drinks"
                     else -> "session"
                 }
-                val compactMeasuredStartControls = fixedTabletWorkspace &&
-                    requiresCanonicalGamingTariff(selectedStation.type) &&
-                    density.fontScale <= 1.15f && stableExpansionHeight <= 320.dp
                 val pinStartPrimaryAction = fixedTabletWorkspace &&
                     detailContentKey == "start" && selectedStation.isActive
                 val pinStopPrimaryAction = selectedWorkspaceGeometry.fourZone &&

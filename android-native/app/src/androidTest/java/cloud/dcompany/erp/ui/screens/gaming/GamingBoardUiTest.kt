@@ -81,6 +81,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -1760,7 +1761,10 @@ class GamingBoardUiTest {
         )
         dualStart.assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("ps5-2" to "dual-30", confirmed) }
-        val addPlayer = compose.onNodeWithText("Add player").performScrollTo()
+        val addPlayer = if (
+            compose.onAllNodesWithContentDescription("Add player").fetchSemanticsNodes().isNotEmpty()
+        ) compose.onNodeWithContentDescription("Add player").performScrollTo()
+        else compose.onNodeWithText("Add player").performScrollTo()
         captureDetailTargetBeforeAssert(
             "gaming-r7-4-board-add-player-before-assert", "gaming-fixture-root",
             "add_player", addPlayer,
