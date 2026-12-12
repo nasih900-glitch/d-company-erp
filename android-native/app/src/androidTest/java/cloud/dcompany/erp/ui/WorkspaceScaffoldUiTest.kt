@@ -3502,12 +3502,11 @@ class WorkspaceScaffoldUiTest {
         val paragraphWidth = layout.multiParagraph.width
         val lineLeft = layout.getLineLeft(0)
         val lineRight = layout.getLineRight(0)
-        // Intrinsic text width can exceed the rounded integer layout by a fractional physical pixel.
+        // Paragraph width retains the available constraint; rendered line bounds locate the text.
         assertTrue(
-            "$tag must fit within one physical pixel: size=${layout.size} " +
+            "$tag rendered line must fit within one physical pixel: size=${layout.size} " +
                 "paragraph=$paragraphWidth left=$lineLeft right=$lineRight",
-            paragraphWidth.isFinite() && lineLeft.isFinite() && lineRight.isFinite() &&
-                paragraphWidth <= layout.size.width + 1f &&
+            lineLeft.isFinite() && lineRight.isFinite() &&
                 lineLeft >= -1f && lineRight <= layout.size.width + 1f && lineRight >= lineLeft,
         )
     }
