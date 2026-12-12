@@ -1206,8 +1206,9 @@ class WorkspaceScaffoldUiTest {
             val text = compose.onNodeWithTag("workspace-dock-label-$label", useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
             val item = compose.onNodeWithTag(control).getUnclippedBoundsInRoot()
-            assertTextDoesNotOverflow("workspace-dock-label-$label")
             if (inline) {
+                val expected = if (label == "More") "More" else executiveRailVisibleLabel(Destination.valueOf(label))
+                assertInlineDockLabelFits("workspace-dock-label-$label", expected)
                 assertEquals(((icon.top + icon.bottom) / 2).value.toDouble(), ((text.top + text.bottom) / 2).value.toDouble(), 1.0)
                 assertTrue("Inline labels must follow their icons", text.left >= icon.right)
                 assertEquals(
@@ -1215,6 +1216,7 @@ class WorkspaceScaffoldUiTest {
                     ((item.left + item.right) / 2).value.toDouble(), ((icon.left + text.right) / 2).value.toDouble(), 1.0,
                 )
             } else {
+                assertTextDoesNotOverflow("workspace-dock-label-$label")
                 assertTrue("Scaled labels must stack below icons", text.top >= icon.bottom)
             }
         }
@@ -3482,6 +3484,31 @@ class WorkspaceScaffoldUiTest {
             "$description must not be clipped: control=$control viewport=$viewport",
             control.left >= viewport.left && control.top >= viewport.top &&
                 control.right <= viewport.right && control.bottom <= viewport.bottom,
+        )
+    }
+
+    private fun assertInlineDockLabelFits(tag: String, expected: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag(tag, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("$tag must expose one text layout", 1, layouts.size)
+        val layout = layouts.single()
+        assertEquals("$tag must retain the expected label", expected, layout.layoutInput.text.text)
+        assertEquals("$tag must stay on one line", 1, layout.lineCount)
+        assertFalse("$tag must not overflow vertically", layout.didOverflowHeight)
+        assertFalse("$tag must not ellipsize", layout.isLineEllipsized(0))
+        assertEquals("$tag must show every character", expected.length, layout.getLineEnd(0, visibleEnd = true))
+        val paragraphWidth = layout.multiParagraph.width
+        val lineLeft = layout.getLineLeft(0)
+        val lineRight = layout.getLineRight(0)
+        // Intrinsic text width can exceed the rounded integer layout by a fractional physical pixel.
+        assertTrue(
+            "$tag must fit within one physical pixel: size=${layout.size} " +
+                "paragraph=$paragraphWidth left=$lineLeft right=$lineRight",
+            paragraphWidth.isFinite() && lineLeft.isFinite() && lineRight.isFinite() &&
+                paragraphWidth <= layout.size.width + 1f &&
+                lineLeft >= -1f && lineRight <= layout.size.width + 1f && lineRight >= lineLeft,
         )
     }
 
