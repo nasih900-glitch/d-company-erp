@@ -3203,8 +3203,8 @@ internal fun CartPanel(
                         SyncState.AWAITING_PAYMENT,
                     ) -> "RECONNECT TO FINISH BILL"
                     state.draftState == SyncState.PREPARING -> "RESUME SERVER CHECK"
-                    state.draftState == SyncState.AWAITING_PAYMENT -> "REVIEW VERIFIED BILL"
-                    else -> "TAKE PAYMENT"
+                    state.draftState == SyncState.AWAITING_PAYMENT -> "Review verified bill"
+                    else -> "Take payment"
                 },
                 onClick = onPay,
                 enabled = canWrite && state.cart.isNotEmpty() && state.canCollectPayment &&
@@ -3629,7 +3629,7 @@ private fun HeldOrderReviewDialog(
                 ) {
                     Text(
                         if (busy) "VERIFYING LATEST BILL"
-                        else "CONTINUE TO PAYMENT · ${review.dueMinor.asRupees()}",
+                        else "Continue to payment · ${review.dueMinor.asRupees()}",
                     )
                 }
             }
@@ -3655,7 +3655,7 @@ private fun HeldOrderReviewDialog(
             PrimaryButton(enabled = canContinue, onClick = onContinue) {
                 Text(
                     if (busy) "VERIFYING LATEST BILL"
-                    else "CONTINUE TO PAYMENT · ${review.dueMinor.asRupees()}",
+                    else "Continue to payment · ${review.dueMinor.asRupees()}",
                 )
             }
         },
@@ -4027,7 +4027,7 @@ private fun DirectCheckoutReviewDialog(
                 onClick = onContinue,
                 modifier = Modifier.fillMaxWidth().testTag("pos-direct-review-continue"),
             ) {
-                Text(if (busy) "RESERVING…" else "CONTINUE TO PAYMENT")
+                Text(if (busy) "Reserving…" else "Continue to payment")
             }
         }
         return
@@ -4042,7 +4042,7 @@ private fun DirectCheckoutReviewDialog(
         text = { reviewContent(Modifier.heightIn(max = 540.dp)) },
         confirmButton = {
             PrimaryButton(enabled = online && !busy, onClick = onContinue) {
-                Text(if (busy) "RESERVING…" else "CONTINUE TO PAYMENT")
+                Text(if (busy) "Reserving…" else "Continue to payment")
             }
         },
         dismissButton = {
@@ -4149,11 +4149,11 @@ private fun PayDialog(
         connectionRequired -> "Reconnect to continue"
         dueMinor <= 0L -> "No payable balance"
         splitMode && splitPlan == null -> splitError ?: "Review the split amounts"
-        splitMode -> "CONFIRM SPLIT · ${dueMinor.asRupees()}"
+        splitMode -> "Confirm split · ${dueMinor.asRupees()}"
         method == "cash" && parsedTenderedMinor == null -> "Enter cash received"
         method == "cash" && changeMinor < 0 -> "Cash received is below the total"
         !confirmEnabled -> "Payment unavailable"
-        else -> "CONFIRM ${method.paymentMethodLabel().uppercase(Locale.getDefault())} · ${dueMinor.asRupees()}"
+        else -> "Confirm ${method.paymentMethodLabel()} · ${dueMinor.asRupees()}"
     }
 
     val title = paymentSubject?.let { "$it · ${dueMinor.asRupees()}" }

@@ -142,7 +142,7 @@ class PosEmptyCatalogueUiTest {
         compose.onNodeWithText("Current order").assertIsDisplayed()
         compose.onNodeWithText("PS5 Station 1 · Standard · 3 players").assertIsDisplayed()
         compose.onNodeWithText("Split").assertIsDisplayed()
-        compose.onNodeWithText("TAKE PAYMENT").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithText("Take payment").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, checkoutPreparations) }
     }
 
@@ -236,7 +236,7 @@ class PosEmptyCatalogueUiTest {
         ).assertIsDisplayed()
         compose.onNodeWithContentDescription("Digit 5").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Digit 0").performScrollTo().performClick()
-        compose.onNodeWithText("CONFIRM CASH · 50.00")
+        compose.onNodeWithText("Confirm Cash · 50.00")
             .assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("cash" to 5_000L), captures) }
     }
@@ -719,7 +719,7 @@ class PosEmptyCatalogueUiTest {
         compose.onNodeWithText("Review PS5 Station 2").assertIsDisplayed()
         compose.onNodeWithText("PS5 Station 2 · Dual · 60 min").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("CONTINUE TO PAYMENT · 180.00")
+        compose.onNodeWithText("Continue to payment · 180.00")
             .assertIsDisplayed()
             .assertIsEnabled()
         compose.onNode(hasSetTextAction()).performClick().performTextReplacement("30")
@@ -821,7 +821,7 @@ class PosEmptyCatalogueUiTest {
 
         compose.onNodeWithText("Review live bill · 120.00").assertIsDisplayed()
         compose.onNodeWithText("Use points").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("CONTINUE TO PAYMENT").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Continue to payment").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Cash").assertDoesNotExist()
     }
 
@@ -858,7 +858,7 @@ class PosEmptyCatalogueUiTest {
         compose.onNodeWithText("Direct POS bill · 120.00").assertIsDisplayed()
         compose.onNodeWithText("Cash").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Use points").assertDoesNotExist()
-        compose.onNodeWithText("CONTINUE TO PAYMENT").assertDoesNotExist()
+        compose.onNodeWithText("Continue to payment").assertDoesNotExist()
     }
 
     @Test
@@ -907,13 +907,13 @@ class PosEmptyCatalogueUiTest {
         )
 
         compose.onNodeWithText("UPI").assertIsEnabled().performClick()
-        compose.onNodeWithText("CONFIRM UPI · 120.00").assertIsEnabled().performClick()
+        compose.onNodeWithText("Confirm UPI · 120.00").assertIsEnabled().performClick()
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, attempts) }
         compose.onNodeWithText("Payment submitted once").assertDoesNotExist()
 
         compose.onNodeWithText("UPI").assertIsEnabled().performClick()
-        compose.onNodeWithText("CONFIRM UPI · 120.00").assertIsEnabled().performClick()
+        compose.onNodeWithText("Confirm UPI · 120.00").assertIsEnabled().performClick()
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(2, attempts) }
         compose.onNodeWithText("Payment submitted once").assertIsDisplayed().assertIsNotEnabled()
@@ -963,7 +963,7 @@ class PosEmptyCatalogueUiTest {
         val root = compose.onNodeWithTag("pos-layout-root").getUnclippedBoundsInRoot()
         assertTrue("Payment actions must remain in the checkout pane: actions=$actions root=$root",
             actions.top >= root.top && actions.bottom <= root.bottom)
-        compose.onNodeWithText("CONFIRM SPLIT · 120.00")
+        compose.onNodeWithText("Confirm split · 120.00")
             .assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(1, submitted.size)
@@ -1504,7 +1504,7 @@ class PosEmptyCatalogueUiTest {
         ).assertIsEnabled()
         compose.onNodeWithTag("pos-held-review-apply-discount")
             .assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithText("CONTINUE TO PAYMENT · 210.00")
+        compose.onNodeWithText("Continue to payment · 210.00")
             .assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle {
             assertEquals(listOf("held-notice-1" to 2_000L), updates)

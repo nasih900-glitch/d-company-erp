@@ -236,10 +236,8 @@ fun ShiftScreen(
                             Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(32.dp))
                             Column {
-                                Text("SHIFT", color = MaterialTheme.colorScheme.onSurface,
+                                Text("Shift", color = MaterialTheme.colorScheme.onSurface,
                                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Text("Track. Collect. Close.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelMedium)
                             }
                         }
                         DailyWorkHub(

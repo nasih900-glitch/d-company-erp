@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.mandatorySystemGestures
@@ -258,6 +260,9 @@ internal fun workspaceHeaderLayoutPolicy(
     showOutboxDetail = hasOutboxWork && availableWidth >= 1_104.dp,
 )
 
+internal fun compactTillSummaryFits(availableWidth: Dp, hasOutboxWork: Boolean): Boolean =
+    availableWidth >= if (hasOutboxWork) 1_104.dp else 960.dp
+
 internal fun homeAppearanceControlWidth(fontScale: Float): Dp =
     if (fontScale > 1.15f) 136.dp else 112.dp
 
@@ -282,6 +287,7 @@ internal fun rememberTouchExplorationEnabled(): Boolean {
     return enabled
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TillOperatorBanner(display: TillOperatorDisplay?) {
     if (display == null) return
@@ -291,10 +297,14 @@ internal fun TillOperatorBanner(display: TillOperatorDisplay?) {
         color = if (stale) MaterialTheme.colorScheme.operationalWarningContainer
             else MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        FlowRow(
+            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(display.shiftContextLabel, style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface)
-            Text(display.detail, style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(display.detail, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -434,14 +444,14 @@ internal fun WorkspaceScaffold(
         } == true
         val routineTillBannerVisible = !(
             compactViewport &&
-                viewportWidth >= 640.dp &&
+                compactTillSummaryFits(viewportWidth, !outboxWorkStatus.isClear || syncing) &&
                 verifiedTillMatchesActor
             )
         val contentPane: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier) {
                 WorkspaceHeader(
                     destination = current,
-                    tillOperator = tillOperator,
+                    tillOperator = tillOperator.takeUnless { routineTillBannerVisible },
                     employeeName = employeeName,
                     locationLabel = locationLabel,
                     connectivityProblem = connectivityProblem,
@@ -576,7 +586,7 @@ internal fun WorkspaceScaffold(
                             ) {
                                 WorkspaceHeader(
                                     destination = current,
-                                    tillOperator = tillOperator,
+                                    tillOperator = tillOperator.takeUnless { routineTillBannerVisible },
                                     employeeName = employeeName,
                                     locationLabel = locationLabel,
                                     connectivityProblem = connectivityProblem,
@@ -1580,7 +1590,8 @@ private fun WorkspaceHeader(
         val wideUtility = !compact && maxWidth >= 920.dp
         val outboxVisible = !outboxWorkStatus.isClear || syncing
         val wideLayout = workspaceHeaderLayoutPolicy(maxWidth, outboxVisible)
-        val showTillSummary = maxWidth >= 640.dp
+        val inlineTillName = tillOperator?.takeIf { it.status == TillOperatorStatus.VERIFIED }
+            ?.verified?.operatorName?.takeIf(String::isNotBlank)
         val supportDescription = if (pendingSupportCount > 0) {
             "Help and support. $pendingSupportCount saved request${if (pendingSupportCount == 1) "" else "s"} waiting"
         } else {
@@ -1647,7 +1658,7 @@ private fun WorkspaceHeader(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DCompanyBrandMark(
-                        size = 43.dp,
+                        size = 36.dp,
                         contentDescription = "D Company",
                         modifier = Modifier.testTag("workspace-header-brand-mark"),
                     )
@@ -1655,57 +1666,44 @@ private fun WorkspaceHeader(
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         Text(
-                            "D COMPANY",
+                            "D Company",
                             color = if (compactGlass) {
                                 workspaceGlassRoleStyle(WorkspaceGlassRole.UTILITY, day).primaryContent
                             } else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.1.sp,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.sp,
                             maxLines = 1,
                         )
                         Text(
-                            "GAMING LOUNGE",
+                            "Gaming lounge",
                             color = if (compactGlass && day) {
                                 workspaceGlassRoleStyle(WorkspaceGlassRole.UTILITY, day).secondaryContent
                             } else {
                                 MaterialTheme.colorScheme.primary
                             },
-                            style = MaterialTheme.typography.labelSmall,
-                            letterSpacing = .8.sp,
+                            style = MaterialTheme.typography.bodySmall,
+                            letterSpacing = 0.sp,
                             maxLines = 1,
                         )
                     }
-                    if (showTillSummary) {
+                    if (maxWidth >= 640.dp && inlineTillName != null) {
                         Spacer(Modifier.weight(1f))
                         Column(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
                             Text(
-                                if (tillOperator?.status == TillOperatorStatus.VERIFIED) {
-                                    "Running the till"
-                                } else {
-                                    "Till status"
-                                },
+                                "Running the till",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                             )
                             Text(
-                                when (tillOperator?.status) {
-                                    TillOperatorStatus.VERIFIED -> tillOperator.verified?.operatorName
-                                        ?.takeIf(String::isNotBlank) ?: "Operator not recorded"
-                                    TillOperatorStatus.NO_SHIFT -> "No open till"
-                                    TillOperatorStatus.STALE -> tillOperator.verified?.operatorName
-                                        ?.takeIf(String::isNotBlank) ?: "Last verified operator"
-                                    TillOperatorStatus.CHECKING -> "Checking till operator…"
-                                    TillOperatorStatus.UNAVAILABLE -> "Till operator unavailable"
-                                    null -> "Till status unavailable"
-                                },
+                                inlineTillName,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -2169,6 +2167,7 @@ private fun HeaderIconAction(
     compactGlass: Boolean = false,
 ) {
     val finish = executiveHomePalette()
+    val scene = LocalWorkspaceGlassScene.current
     Box(
         modifier = Modifier.size(48.dp)
             .clickable(onClick = onClick)
@@ -2179,17 +2178,11 @@ private fun HeaderIconAction(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            color = if (homeFinish) Color.Transparent else MaterialTheme.colorScheme.surface,
+            color = if (scene != null) Color.Transparent else MaterialTheme.colorScheme.surface,
             shape = Radius.shapeMd,
-            border = if (homeFinish) null else BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outline,
-            ),
-            modifier = Modifier.size(if (homeFinish) 40.dp else 48.dp).then(
-                if (homeFinish) Modifier.clip(Radius.shapeMd) else Modifier,
-            ).then(
-                if (homeFinish) Modifier.workspaceGlass(
-                    LocalWorkspaceGlassScene.current,
+            modifier = Modifier.size(40.dp).clip(Radius.shapeMd).then(
+                if (scene != null) Modifier.workspaceGlass(
+                    scene,
                     WorkspaceGlassRole.CONTROL,
                     MaterialTheme.colorScheme.background.luminance() > 0.5f,
                     Radius.shapeMd,
@@ -2200,11 +2193,11 @@ private fun HeaderIconAction(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (homeFinish && compactGlass) workspaceGlassRoleStyle(
+                tint = if (compactGlass) workspaceGlassRoleStyle(
                     WorkspaceGlassRole.CONTROL,
                     MaterialTheme.colorScheme.background.luminance() > 0.5f,
                 ).iconContent else if (homeFinish) finish.textMuted else tint,
-                modifier = Modifier.size(if (homeFinish) 18.dp else 21.dp),
+                modifier = Modifier.size(20.dp),
             )
             if (badgeCount > 0) {
                 Box(

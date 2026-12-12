@@ -4270,7 +4270,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'README.md': 'd80565530bfce957953272c5e7a272ef54ed45f6a3fd3288c9e6ebfae531927e',
     'android-native/app/build.gradle.kts': 'd3607639a0be1f0d054e0a3d90a3e2044a630ddc89cd7824f41a20443f58cbec',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/GamingCentreNavigationUiTest.kt': '3406a6eccb80ab95a1e463ab05c09b1a77005daa92e2388b0fb6ddfe4afdd4a4',
-    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/WorkspaceScaffoldUiTest.kt': 'd7b93ba7fdc11f35a13bdf7ff06271413ac65398aa0dded589ba03070036b988',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/WorkspaceScaffoldUiTest.kt': 'ed80defce4258286647404aa4f11948658b665581c2bec8aa36e793a6ede3e68',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/ExecutiveEntryPresentationUiTest.kt': 'daeeba34a44653d4eb310a7d32846264bd29b66caae48d5ab1e33e2a71a019fc',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/LoginWorkspaceUiTest.kt': '555a0a59ace0c271be8b167bd5457065f8c4a1ed3d64e87498fa9ca1d3536ebc',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosGlassUiTest.kt': '5a7a553efe5d378161b708e2d996d40221ae19ecd6a8d650629eaa7f94411183',
@@ -4282,10 +4282,10 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomePresentationUiTest.kt': 'bf0a842c7a32bf1e78bde49fdad9cb97313f3f54d6f21859a27c9e32e0c4d836',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/theme/WorkspaceGlassUiTest.kt': '173162faaf4091592f0e68cec240a3a0acddd4f67137f5e90d3188c4a6591bff',
     'android-native/app/src/main/java/cloud/dcompany/erp/MainActivity.kt': '1c943aff2209efe617e8ac89e9e920fe6eb75425c1d07424e87bef048c285deb',
-    'android-native/app/src/main/java/cloud/dcompany/erp/ui/Nav.kt': 'bdf1e94c0283dbb57f95193892a44f405ecafc82a2a9529bd10e418652331d2c',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/Nav.kt': '9a065799713ab6e8aa6333bd2972bff8d5c4bbb1d68c1a80f2f94804a275cdfc',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/components/DCompanyBrandMark.kt': '8439a19fcfe8d700c15444dd44242b6dbab763235118057dda44164acbee4807',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/LoginScreen.kt': 'f7d3c163befdad89c7b849be18d86beb824ae1c4d8cd3aaf25aae50e6fe8e3cd',
-    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/PosScreen.kt': '6f072040e963b8a8eef628364efd8092bba205bc282db1ded9fab68709dfeb0d',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/PosScreen.kt': 'dfb0a57597c4faccdc96c1213315d89a8d79af2b4546e83c77c24e0d32b00ebf',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingDurationDial.kt': '93a06814759004717f83a4a9d77496bb1df49beb5d6832fa4eb6a841456a06c7',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingRingReadout.kt': '77cb777ca453099d75a9d4212fb6226c5e3db4ebd8684a468793910657428e37',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/gaming/GamingScreen.kt': 'ad6be7fee5f2715b5534c1423dec28712f26280666c5d6710094def7e2cbbefc',
@@ -4294,7 +4294,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomeFinish.kt': '609ab180c9efbacef76ac4828e240471b8f3ecb0c0ec2fdda088b03790f5884d',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomeScreen.kt': 'd29e905ddc656a99fa02e5d4151e66742f37dcda82b1023cc48bb822e42c0488',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/settings/SettingsScreen.kt': '2ef5da9563834a2bfa178479a9370a9b159b90b9d6b2078db4adb3c4d3120d4c',
-    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/shift/ShiftScreen.kt': 'c79a77668df42de5e24bf4a0dd4670cb75e0b64f829320bff203433c05f6369b',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/shift/ShiftScreen.kt': '67f1964362f904e7e38a408ca10b03e93e6930ee3d006e58a5f5ed8b3d79c632',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/theme/Theme.kt': 'd20331d489e3e76602d9c5ecfffc9e7d98ae062fb8fbfbb570073c9c3cce9cf1',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/theme/WorkspaceBackground.kt': '44c1523bf4e47ebfd61e919cd0a744cefdbc737a0a656a30e1f002db8a7da969',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/theme/WorkspaceBackgroundPresets.kt': '24706ac4c38363946d6b8827d256ff1211349a3832228b41172ccba521963771',
@@ -4305,7 +4305,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/test/java/cloud/dcompany/erp/AndroidReleaseIdentityTest.kt': '0ab17d6e955d6e754672aadd7c967921fbf40bec92ec3052f6397f91db877e72',
     'android-native/app/src/test/java/cloud/dcompany/erp/ui/AndroidInteractionContractTest.kt': 'debfcfed5f06a413d3be7145b0232fcf8bc6e32a9f499634f0e054cabeefa9db',
     'android-native/app/src/test/java/cloud/dcompany/erp/ui/PremiumFoundationContractTest.kt': '18908c49a76d9b3890802cc19aa17f39ab53b09fa0c2ffe902ae995ba67b6601',
-    'android-native/app/src/test/java/cloud/dcompany/erp/ui/WorkspaceShellPolicyTest.kt': '3d0f41043cfb470b3d5ac36534e00ef730fb2ecc95e64990655293dbba757603',
+    'android-native/app/src/test/java/cloud/dcompany/erp/ui/WorkspaceShellPolicyTest.kt': 'c58df2c53598dad2bed9bac9a71f804cf02fa74a1a53354909518c1bd905773a',
     'android-native/app/src/test/java/cloud/dcompany/erp/ui/screens/ExecutiveEntryPresentationTest.kt': '4af5bd3a294feaccaf4f9bfa67d74dddbd96b97acafb5ba86ab6c5e1e8f180bb',
     'android-native/app/src/test/java/cloud/dcompany/erp/ui/screens/gaming/GamingStationPresentationTest.kt': 'c9b4cb1c1fc54f99a635a27cd3db9f6bcce607f09be60b7d45f50af896cfe583',
     'android-native/app/src/test/java/cloud/dcompany/erp/ui/theme/ThemeContrastTest.kt': '4c4a8ab7729874f8589184984a6544667cc2546f70fcccc51fa0c1ab63284ffa',
@@ -4339,8 +4339,10 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'tests/test_unreviewed_build72_hold.py': '13c25844ff4c66ba51116146122d9582f1c2c33e58c533a339019c64670f488c',
     'tests/test_verified_pip_bootstrap.py': '1653dcf93202b5f87001fe33f0eba74013c2fce806bc26ab2e59d40debeea09d',
     'tests/verify_production_installer_lock_metadata.py': '3f81118fa6639f9505140627f56e9c07060b1786ee2fdc514cbaf578a43d1213',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosEmptyCatalogueUiTest.kt': '5db0162bb86a28cc960832b0bc916dd998bc328140d1568d19d80e2c1dddac13',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/customers/CustomersScreen.kt': 'ea24c44bd19c2dc240d734199540b98f72bc9d31fc0283627bcc93ff46cd9144',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/WorkspaceTillStatusUiTest.kt': '8840a736c397905b11d9786a475b6a720525d286c63476ba464605c1ecc06157',
 }
-
 REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(
     path
     for path in (

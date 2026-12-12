@@ -1387,7 +1387,7 @@ class WorkspaceScaffoldUiTest {
         assertTextDoesNotOverflow("workspace-outbox-label")
         val nodes = listOf(
             "workspace-header-brand-lounge" to compose.onNode(
-                hasText("GAMING LOUNGE") and hasAnyAncestor(hasTestTag("workspace-header-identity")),
+                hasText("Gaming lounge") and hasAnyAncestor(hasTestTag("workspace-header-identity")),
                 useUnmergedTree = true,
             ),
             "workspace-connectivity-label" to compose.onNodeWithTag(

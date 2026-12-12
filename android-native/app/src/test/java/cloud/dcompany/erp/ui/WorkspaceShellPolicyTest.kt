@@ -10,6 +10,16 @@ import org.junit.Test
 
 class WorkspaceShellPolicyTest {
     @Test
+    fun `compact till identity keeps full banner when header actions need the width`() {
+        assertFalse(compactTillSummaryFits(640.dp, false))
+        assertFalse(compactTillSummaryFits(959.dp, false))
+        assertTrue(compactTillSummaryFits(960.dp, false))
+        assertFalse(compactTillSummaryFits(960.dp, true))
+        assertFalse(compactTillSummaryFits(1_103.dp, true))
+        assertTrue(compactTillSummaryFits(1_104.dp, true))
+    }
+
+    @Test
     fun `1280 by 800 landscape workspace uses the approved rail`() {
         assertTrue(usesExecutiveNavigationRail(1280.dp, 800.dp))
         assertEquals(184.dp, ExecutiveSidebarWidth)

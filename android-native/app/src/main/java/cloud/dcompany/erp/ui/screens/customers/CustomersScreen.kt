@@ -169,10 +169,8 @@ fun CustomersScreen(access: CustomersAccess = CustomersAccess()) {
             Icon(Icons.Default.People, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(32.dp))
             Column(Modifier.weight(1f)) {
-                Text("CUSTOMERS", color = MaterialTheme.colorScheme.onSurface,
+                Text("Customers", color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Players make D Company", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium)
             }
             CustomerViewModeSelector(viewMode) { next ->
                 focusManager.clearFocus()
