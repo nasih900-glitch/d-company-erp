@@ -2,6 +2,13 @@ package cloud.dcompany.erp.ui.screens.gaming
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -11,10 +18,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import cloud.dcompany.erp.ui.ReviewLayoutController
 import cloud.dcompany.erp.ui.ReviewLayoutSnapshot
+import cloud.dcompany.erp.ui.StationFloorPosition
 import cloud.dcompany.erp.ui.theme.DCompanyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +32,54 @@ import org.junit.Test
 
 class GamingStationFloorUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun sharedViewportMatchesOriginalFloorGeometryForSavedAndDefaultPositions() {
+        val stations = (1..5).map { Station("ps-$it", "PS-$it", "Station $it", "ps5", 12_000) }
+        val visible = mutableStateOf(stations)
+        val merged = mutableStateOf(false)
+        val state = GamingUiState(stations = stations)
+        val layout = ReviewLayoutController(
+            ReviewLayoutSnapshot(
+                locked = true,
+                stationPositions = mapOf("ps-1" to StationFloorPosition(.63f, .44f)),
+            ),
+        ) {}
+        val clock = mutableLongStateOf(0L)
+        compose.setContent {
+            DCompanyTheme {
+                Box(Modifier.width(640.dp).height(320.dp)) {
+                    if (merged.value) {
+                        GamingStationFloor(
+                            state, stations.map { it.id }, visible.value, layout, clock,
+                            null, null, {}, {}, true,
+                            modifier = Modifier.fillMaxSize(), scrollViewport = true,
+                        )
+                    } else {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            GamingStationFloor(
+                                state, stations.map { it.id }, visible.value, layout, clock,
+                                null, null, {}, {}, true,
+                                modifier = Modifier.verticalScroll(rememberScrollState()),
+                                minimumHeight = maxHeight,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        fun positions() = visible.value.associate { station ->
+            station.id to compose.onNodeWithTag("gaming-station-${station.id}").getUnclippedBoundsInRoot()
+        }
+        val original = positions()
+        compose.runOnIdle { merged.value = true }
+        assertEquals(original, positions())
+        compose.runOnIdle { visible.value = listOf(stations.first(), stations.last()) }
+        val filtered = positions()
+        assertEquals(original.filterKeys { it in filtered }, filtered)
+        compose.runOnIdle { merged.value = false }
+        assertEquals(filtered, positions())
+    }
 
     @Test
     fun heldStationRemainsAtDropAfterFilteringAndReopeningTheLayout() {

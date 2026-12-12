@@ -13,12 +13,15 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import cloud.dcompany.erp.ui.screens.shift.ShiftBlockerActions
 import cloud.dcompany.erp.ui.theme.DCompanyTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -67,6 +70,62 @@ class GamingNextActionUiTest {
         compose.runOnIdle { selected.value = "ps5-2" }
         compose.onNodeWithText("Start 60 min · 210.00").assertIsDisplayed()
         compose.onNodeWithTag("gaming-booked-player-count").assertTextEquals("4/4").assertIsDisplayed()
+    }
+
+    @Test fun unopenedStationsHaveNoDraftAndVisitedSelectionsRestoreWithoutCustomerData() {
+        val restoration = StateRestorationTester(compose)
+        val requested = mutableStateOf(emptySet<String>())
+        val authority = mutableStateOf("company|cashier-a|branch")
+        val stations = (1..3).map { Station("ps5-$it", "PS5-$it", "Station $it", "ps5", 12_000) }
+        var observed: Map<String, GamingStartSelectionState> = emptyMap()
+        restoration.setContent {
+            val selections = rememberGamingStationStartSelections(
+                stations, emptyList(), authority.value, requested.value,
+            )
+            SideEffect { observed = selections }
+        }
+        compose.runOnIdle {
+            assertTrue("A closed station board must not build any booking editor", observed.isEmpty())
+            requested.value = setOf("ps5-2", "unknown")
+        }
+        lateinit var first: GamingStartSelectionState
+        compose.runOnIdle {
+            assertEquals(setOf("ps5-2"), observed.keys)
+            first = observed.getValue("ps5-2")
+            first.playerCount.intValue = 4
+            first.selectedVariant.value = "dual"
+            first.selectedPackageId.value = "dual-60"
+            first.customerQuery.value = "Private customer draft"
+            requested.value = emptySet()
+        }
+        compose.runOnIdle {
+            assertSame(first, observed.getValue("ps5-2"))
+            requested.value = setOf("ps5-1")
+        }
+        compose.runOnIdle {
+            assertEquals(setOf("ps5-1", "ps5-2"), observed.keys)
+            assertSame(first, observed.getValue("ps5-2"))
+            assertEquals("Private customer draft", observed.getValue("ps5-2").customerQuery.value)
+            requested.value = emptySet()
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(setOf("ps5-1", "ps5-2"), observed.keys)
+            val restored = observed.getValue("ps5-2")
+            assertEquals(4, restored.playerCount.intValue)
+            assertEquals("dual", restored.selectedVariant.value)
+            assertEquals("dual-60", restored.selectedPackageId.value)
+            assertEquals("", restored.customerQuery.value)
+            authority.value = "company|cashier-b|branch"
+        }
+        compose.runOnIdle {
+            assertTrue("A different login must start without the previous cashier's visited editors", observed.isEmpty())
+            requested.value = setOf("ps5-2")
+        }
+        compose.runOnIdle {
+            assertEquals(1, observed.getValue("ps5-2").playerCount.intValue)
+            assertEquals("", observed.getValue("ps5-2").customerQuery.value)
+        }
     }
 
     @Test fun nextShiftActionsStayVisibleAndDoNotMoveThePrimaryButtonBaseline() {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -129,6 +130,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.rememberUpdatedState
@@ -717,12 +719,14 @@ internal fun GamingScreen(
     }
     val touchExplorationEnabled = rememberTouchExplorationEnabled()
     val canEditLayout = reviewLayout?.state?.locked == false && !touchExplorationEnabled
-    LaunchedEffect(visibleStations, selectedCommandStationId, state.catalogueLoaded) {
-        selectedCommandStationId = resolveGamingCommandStationId(
-            visibleStationIds = visibleStations.map(Station::id),
-            currentStationId = selectedCommandStationId,
-            catalogueLoaded = state.catalogueLoaded,
-        )
+    LaunchedEffect(visibleStations, selectedCommandStationId, state.catalogueLoaded, commandDetailOpen) {
+        if (selectedCommandStationId != null || commandDetailOpen) {
+            selectedCommandStationId = resolveGamingCommandStationId(
+                visibleStationIds = visibleStations.map(Station::id),
+                currentStationId = selectedCommandStationId,
+                catalogueLoaded = state.catalogueLoaded,
+            )
+        }
     }
     val focusedStationAvailable = focusStationId != null && state.stations.any { it.id == focusStationId }
     LaunchedEffect(focusStationId, focusSessionId, focusedStationAvailable) {
@@ -2164,7 +2168,10 @@ internal fun GamingCommandWorkspace(
     }
     val selectedStationIndex = visibleStations.indexOfFirst { it.id == selectedStation?.id }
     val selectedSession = selectedStation?.let { state.activeFor(it.id) }
-    val stationStartSelections = rememberGamingStationStartSelections(state.stations, state.packages)
+    val stationStartSelections = rememberGamingStationStartSelections(
+        state.stations, state.packages,
+        requestedStationIds = expandedStationId?.let(::setOf).orEmpty(),
+    )
     var extensionPreview by remember { mutableStateOf<InlinePackageExtensionPreview?>(null) }
     var extensionReviewError by remember { mutableStateOf<String?>(null) }
     var extensionConfirming by remember { mutableStateOf(false) }
@@ -2877,10 +2884,12 @@ internal fun GamingCommandWorkspace(
         val compactHeight = maxHeight < 700.dp
         val noticeRailMaxHeight = minOf(144.dp, maxHeight * 0.19f)
         val rowHeight = layoutPolicy.rowHeight
-        val compactStatusColumnWidth = rememberGamingCompactStatusColumnWidth()
         val imeBottom = WindowInsets.ime.getBottom(density)
         val imeVisible = imeBottom > 0
         val scrollBoardChromeForIme = imeVisible && visibleStations.isNotEmpty()
+        val canShowFloor = reviewLayout != null && floorOrder != null && !showDetail &&
+            !scrollBoardChromeForIme && visibleStations.isNotEmpty()
+        val showingFloor = canShowFloor && floorVisible
         val workspaceHeight = maxHeight
         var normalChromeHeightPx by remember(
             configuration.screenWidthDp, configuration.orientation, density.density, density.fontScale,
@@ -2889,9 +2898,11 @@ internal fun GamingCommandWorkspace(
         // scroll owner instead of consuming the editor's fixed vertical budget.
         val boardChrome: @Composable () -> Unit = {
             Column(
-                Modifier.fillMaxWidth().onSizeChanged { size ->
-                    if (!imeVisible) normalChromeHeightPx = size.height
-                },
+                Modifier.fillMaxWidth().then(
+                    if (showingFloor) Modifier else Modifier.onSizeChanged { size ->
+                        if (!imeVisible) normalChromeHeightPx = size.height
+                    },
+                ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 // Several simultaneous operational warnings retain one bounded rail. When
@@ -2950,21 +2961,17 @@ internal fun GamingCommandWorkspace(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             if (!scrollBoardChromeForIme) boardChrome()
-            val canShowFloor = reviewLayout != null && floorOrder != null && !showDetail &&
-                !scrollBoardChromeForIme && visibleStations.isNotEmpty()
             if (canShowFloor && reviewLayout != null) {
                 GamingFloorControls(
                     floorVisible, onToggleFloor, reviewLayout, visibleStations, onBringStationForward,
                 )
             }
             if (canShowFloor && floorVisible && reviewLayout != null && floorOrder != null) {
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    GamingStationFloor(
-                        state, floorOrder, visibleStations, reviewLayout, wallClock, focusStationId,
-                        frontStationId, onBringStationForward, onSelectStation, layoutGesturesEnabled,
-                        modifier = Modifier.verticalScroll(rememberScrollState()), minimumHeight = maxHeight,
-                    )
-                }
+                GamingStationFloor(
+                    state, floorOrder, visibleStations, reviewLayout, wallClock, focusStationId,
+                    frontStationId, onBringStationForward, onSelectStation, layoutGesturesEnabled,
+                    modifier = Modifier.fillMaxWidth().weight(1f), scrollViewport = true,
+                )
             } else if (visibleStations.isEmpty()) {
                 DesignedEmptyState(
                     title = "No stations in this filter",
@@ -2972,6 +2979,7 @@ internal fun GamingCommandWorkspace(
                     icon = Icons.Filled.SportsEsports,
                 )
             } else {
+                val compactStatusColumnWidth = rememberGamingCompactStatusColumnWidth()
                 // The station table and its one selected expansion share one
                 // scroll owner. Selection never replaces the board, so nearby
                 // stations remain visible and operational state changes do not
@@ -3857,7 +3865,7 @@ private fun GamingBoardHeadline(
         state.activeShiftAllowsQueuedStart,
     )
     val refreshContent = gamingGlassStyle(WorkspaceGlassRole.CONTROL).primaryContent
-    BoxWithConstraints(
+    Box(
         Modifier.fillMaxWidth().height(headlineHeight)
             .testTag("gaming-photo-header"),
     ) {
@@ -5080,44 +5088,47 @@ private fun GamingFilterRow(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyRow(
-        modifier = modifier.fillMaxWidth().testTag("gaming-filter-chips"),
+    val counts = remember(stations) { stations.groupingBy { stationFilterId(it.type) }.eachCount() }
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .testTag("gaming-filter-chips"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        items(filters, key = StationFilter::id) { filter ->
-            val count = if (filter.id == "all") stations.size
-                else stations.count { stationFilterId(it.type) == filter.id }
-            val role = if (selected == filter.id) WorkspaceGlassRole.SELECTED
-            else WorkspaceGlassRole.CONTROL
-            val glass = gamingGlassStyle(role)
-            Box(
-                modifier = Modifier.height(48.dp)
-                    .selectable(
-                        selected = selected == filter.id,
-                        role = Role.Tab,
-                        onClick = { onSelect(filter.id) },
-                    )
-                    .testTag("gaming-filter-${filter.id}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    modifier = Modifier.height(40.dp).clip(Radius.shapeSm)
-                        .gamingGlass(role, Radius.shapeSm)
-                        .testTag("gaming-filter-face-${filter.id}")
-                        .padding(horizontal = Spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
+        filters.forEach { filter ->
+            androidx.compose.runtime.key(filter.id) {
+                val count = if (filter.id == "all") stations.size else counts[filter.id] ?: 0
+                val role = if (selected == filter.id) WorkspaceGlassRole.SELECTED
+                else WorkspaceGlassRole.CONTROL
+                val glass = gamingGlassStyle(role)
+                Box(
+                    modifier = Modifier.height(48.dp)
+                        .selectable(
+                            selected = selected == filter.id,
+                            role = Role.Tab,
+                            onClick = { onSelect(filter.id) },
+                        )
+                        .testTag("gaming-filter-${filter.id}"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        filter.label,
-                        color = if (selected == filter.id) glass.primaryContent else glass.secondaryContent,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        count.toString(),
-                        color = if (selected == filter.id) glass.primaryContent else glass.secondaryContent,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                    Row(
+                        modifier = Modifier.height(40.dp).clip(Radius.shapeSm)
+                            .gamingGlass(role, Radius.shapeSm)
+                            .testTag("gaming-filter-face-${filter.id}")
+                            .padding(horizontal = Spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            filter.label,
+                            color = if (selected == filter.id) glass.primaryContent else glass.secondaryContent,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Text(
+                            count.toString(),
+                            color = if (selected == filter.id) glass.primaryContent else glass.secondaryContent,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
         }
@@ -8498,10 +8509,28 @@ internal fun rememberGamingStationStartSelections(
     packages: List<GamingPackage>,
     authorityKey: Any? = LocalGamingDraftAuthority.current
         ?: androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current,
-): Map<String, GamingStartSelectionState> = stations.associate { station ->
-    androidx.compose.runtime.key(authorityKey, station.id) {
-        station.id to rememberGamingStartSelectionState(station,
-            packages.filter { it.stationType == station.type && it.kind == "base" })
+    requestedStationIds: Set<String>? = null,
+): Map<String, GamingStartSelectionState> = androidx.compose.runtime.key(authorityKey) {
+    // Only IDs enter saved state. Customer fields remain inside the visited station's memory owner.
+    val visited = rememberSaveable(
+        saver = listSaver<MutableSet<String>, String>(
+            save = { it.toList() },
+            restore = { it.toMutableSet() },
+        ),
+    ) { mutableSetOf<String>() }
+    val eligible = if (requestedStationIds == null) {
+        stations
+    } else {
+        val requested = stations.filter { it.id in requestedStationIds }
+        SideEffect { requested.forEach { visited.add(it.id) } }
+        stations.filter { it.id in visited || it.id in requestedStationIds }
+    }
+    eligible.associate { station ->
+        androidx.compose.runtime.key(station.id) {
+            station.id to rememberGamingStartSelectionState(
+                station, packages.filter { it.stationType == station.type && it.kind == "base" },
+            )
+        }
     }
 }
 
@@ -10556,11 +10585,13 @@ internal fun stationFilters(stations: List<Station>): List<StationFilter> {
     return listOf(StationFilter("all", "All")) + order.filter { it in present }.map { StationFilter(it, labels.getValue(it)) }
 }
 
+private val StationTypeWhitespace = Regex("\\s+")
+
 internal fun stationFilterId(type: String): String {
     val normalized = type.trim().lowercase(Locale.ROOT)
         .replace('_', ' ')
         .replace('-', ' ')
-        .replace(Regex("\\s+"), " ")
+        .replace(StationTypeWhitespace, " ")
     return when (normalized) {
         "ps5", "ps 5", "playstation", "playstation 5", "console", "gaming console" -> "ps5"
         "simulator", "racing", "racing simulator", "simdrive" -> "racing"

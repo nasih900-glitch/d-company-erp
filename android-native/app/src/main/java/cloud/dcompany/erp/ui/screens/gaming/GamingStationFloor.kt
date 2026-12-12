@@ -2,6 +2,7 @@ package cloud.dcompany.erp.ui.screens.gaming
 
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -101,6 +102,7 @@ internal fun GamingStationFloor(
     gesturesEnabled: Boolean,
     modifier: Modifier = Modifier,
     minimumHeight: Dp = 0.dp,
+    scrollViewport: Boolean = false,
 ) {
     val editing = !layout.state.locked
     val sharedPs5Artwork = if (stations.any { stationFilterId(it.type) == "ps5" }) {
@@ -116,12 +118,19 @@ internal fun GamingStationFloor(
         // a large unused gutter on the 1200dp reference composition.
         val tileWidth = ((maxWidth - gap * columns) / columns).coerceAtLeast(1.dp)
         val tileHeight = (117.dp * density.fontScale.coerceAtLeast(1f))
-        val floorHeight = maxOf(minimumHeight, (tileHeight + gap) * rows + 54.dp)
+        val minimumFloorHeight = if (scrollViewport && constraints.hasBoundedHeight) {
+            maxOf(minimumHeight, maxHeight)
+        } else minimumHeight
+        val floorHeight = maxOf(minimumFloorHeight, (tileHeight + gap) * rows + 54.dp)
         val xTravel = with(density) { (maxWidth - tileWidth).toPx().coerceAtLeast(0f) }
         val yTravel = with(density) { (floorHeight - tileHeight).toPx().coerceAtLeast(0f) }
         val rowStepPx = with(density) { (tileHeight + gap).toPx() }
         // Pixel movement updates placement only. The account preference is written once, on drop.
-        Box(Modifier.fillMaxWidth().height(floorHeight).clipToBounds()) {
+        Box(
+            Modifier.fillMaxWidth()
+                .then(if (scrollViewport) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .height(floorHeight).clipToBounds(),
+        ) {
             for (station in stations) {
                 val index = indexById[station.id]
                 if (index != null) key(station.id) {
