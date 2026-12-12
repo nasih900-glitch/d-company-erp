@@ -3,12 +3,25 @@ package cloud.dcompany.erp.ui.screens.gaming
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -27,6 +40,60 @@ import org.junit.Test
 
 class GamingNextActionUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun headlineWashKeepsOriginalClampedAndFractionalGeometryInBothDirections() {
+        val directMeasure = mutableStateOf(false)
+        val width = mutableStateOf(640.dp)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1.25f, 1.3f),
+                LocalLayoutDirection provides direction.value,
+            ) {
+                DCompanyTheme {
+                    val textBlock: @Composable (Modifier) -> Unit = { modifier ->
+                        Column(
+                            modifier.padding(start = 10.dp, top = 4.dp, bottom = 4.dp)
+                                .testTag("headline-width-region"),
+                        ) { Spacer(Modifier.fillMaxWidth().height(24.dp)) }
+                    }
+                    Box(Modifier.width(width.value).height(96.dp)) {
+                        if (directMeasure.value) {
+                            Box(Modifier.fillMaxSize()) {
+                                Box(
+                                    Modifier.wrapContentHeight().align(Alignment.CenterStart)
+                                        .testTag("headline-width-wash").gamingHeadlineWashMeasure(),
+                                ) { textBlock(Modifier.fillMaxWidth()) }
+                            }
+                        } else {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val washWidth = minOf(maxWidth, 580.dp)
+                                Box(
+                                    Modifier.width(washWidth).wrapContentHeight().align(Alignment.CenterStart)
+                                        .testTag("headline-width-wash"),
+                                ) { textBlock(Modifier.width((washWidth - 40.dp).coerceAtLeast(1.dp))) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun bounds() = listOf("headline-width-wash", "headline-width-region").map {
+            compose.onNodeWithTag(it).getUnclippedBoundsInRoot()
+        }
+        listOf(LayoutDirection.Ltr, LayoutDirection.Rtl).forEach { nextDirection ->
+            listOf(39.5.dp, 320.dp, 579.5.dp, 641.5.dp).forEach { nextWidth ->
+                compose.runOnIdle {
+                    directMeasure.value = false
+                    width.value = nextWidth
+                    direction.value = nextDirection
+                }
+                val original = bounds()
+                compose.runOnIdle { directMeasure.value = true }
+                assertEquals("Wash and text bounds must match at $nextWidth $nextDirection", original, bounds())
+            }
+        }
+    }
 
     @Test fun perStationBookingDraftSurvivesResponsiveBranchChangesAndReturningToAStation() {
         val portrait = mutableStateOf(false)

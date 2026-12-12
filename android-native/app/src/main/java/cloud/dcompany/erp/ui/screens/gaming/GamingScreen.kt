@@ -3896,9 +3896,7 @@ private fun GamingBoardHeadline(
             // Measure the trailing action first, then bind the readability field to the text
             // block. The 40dp tail and two-axis feather soften every edge without drawing a
             // full-width or full-height black banner across the scene.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                val washWidth = minOf(maxWidth, 580.dp)
-                val textWidth = (washWidth - 40.dp).coerceAtLeast(1.dp)
+            Box(Modifier.weight(1f).fillMaxHeight()) {
                 val compactStack = stackSummary && headlineHeight <= 96.dp
                 val titleStyle = when {
                     headlineHeight <= 52.dp -> MaterialTheme.typography.headlineSmall.copy(
@@ -3923,12 +3921,13 @@ private fun GamingBoardHeadline(
                 }
                 val washVerticalPadding = if (headlineHeight <= 52.dp || compactStack) 2.dp else 4.dp
                 Box(
-                    Modifier.width(washWidth).wrapContentHeight().align(Alignment.CenterStart)
+                    Modifier.wrapContentHeight().align(Alignment.CenterStart)
                         .testTag("gaming-headline-readability-wash")
-                        .gamingHeadlineReadabilityWash(),
+                        .gamingHeadlineReadabilityWash()
+                        .gamingHeadlineWashMeasure(),
                 ) {
                     Column(
-                        Modifier.width(textWidth)
+                        Modifier.fillMaxWidth()
                             .padding(
                                 start = 10.dp,
                                 top = washVerticalPadding,
@@ -4023,6 +4022,15 @@ private fun GamingBoardHeadline(
             }
         }
     }
+}
+
+/** Measure the same capped wash and independently rounded text tail without subcomposition. */
+internal fun Modifier.gamingHeadlineWashMeasure(): Modifier = layout { measurable, constraints ->
+    val washWidth = minOf(constraints.maxWidth.toDp(), 580.dp)
+    val washWidthPx = constraints.constrainWidth(washWidth.roundToPx())
+    val textWidthPx = (washWidth - 40.dp).coerceAtLeast(1.dp).roundToPx().coerceIn(0, washWidthPx)
+    val text = measurable.measure(constraints.copy(minWidth = textWidthPx, maxWidth = textWidthPx))
+    layout(washWidthPx, text.height) { text.placeRelative(0, 0) }
 }
 
 /** One cached GPU layer for the single headline; no bitmap, blur or per-frame allocation. */
@@ -4731,8 +4739,7 @@ internal fun GamingStationTile(
 
 
     val highlighted = selected || focused
-    Column(
-        modifier.fillMaxWidth().heightIn(min = when {
+    val tileModifier = modifier.fillMaxWidth().heightIn(min = when {
             compactHeight -> compactRowHeight.coerceIn(60.dp, 100.dp)
             dense -> 98.dp
             compact -> 154.dp
@@ -4766,61 +4773,62 @@ internal fun GamingStationTile(
             .padding(
                 horizontal = Spacing.sm,
                 vertical = if (dense || compactHeight) Spacing.xs else Spacing.sm,
-            ),
-        verticalArrangement = Arrangement.spacedBy(if (dense) 2.dp else 4.dp),
-    ) {
-        if (compactHeight) {
-            Row(
-                Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
+            )
+    if (compactHeight) {
+        Row(
+            tileModifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GamingStationArtwork(
+                station.type,
+                Modifier.size(if (compactRowHeight >= 80.dp) 44.dp else 36.dp)
+                    .clip(Radius.shapeSm)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(4.dp).fillMaxSize(),
+                sharedPs5Artwork,
+            )
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Box(
-                    Modifier.size(if (compactRowHeight >= 80.dp) 44.dp else 36.dp)
-                        .clip(Radius.shapeSm)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center,
+                Text(
+                    compactStationTitle(station.name),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GamingStationArtwork(station.type, Modifier.fillMaxSize(), sharedPs5Artwork)
-                }
-                Column(
-                    Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                    Canvas(Modifier.size(8.dp)) { drawCircle(tileStatusColor) }
                     Text(
-                        compactStationTitle(station.name),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleSmall,
+                        tileStatusLabel,
+                        color = tileStatusColor,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Canvas(Modifier.size(8.dp)) { drawCircle(tileStatusColor) }
-                        Text(
-                            tileStatusLabel,
-                            color = tileStatusColor,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (session != null) RemoteSensitiveContent {
-                        Text(primaryValue, color = accent, style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (compactRowHeight >= 88.dp) Text(supportingValue,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                }
+                if (session != null) RemoteSensitiveContent {
+                    Text(primaryValue, color = accent, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (compactRowHeight >= 88.dp) Text(supportingValue,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-        } else {
+        }
+    } else {
+        Column(
+            tileModifier,
+            verticalArrangement = Arrangement.spacedBy(if (dense) 2.dp else 4.dp),
+        ) {
             Box(
                 Modifier.fillMaxWidth().height(
                     if (dense) 32.dp else if (compact) 76.dp else 96.dp,
