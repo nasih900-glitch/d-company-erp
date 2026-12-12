@@ -2668,8 +2668,12 @@ class GamingBoardUiTest {
             packages = listOf(
                 GamingPackage("single-30", "single-30", "ps5", variant = "single", kind = "base",
                     name = "Single 30", durationMinutes = 30, priceMinor = 8_000),
+                GamingPackage("single-60", "single-60", "ps5", variant = "single", kind = "base",
+                    name = "Single 60", durationMinutes = 60, priceMinor = 12_000),
                 GamingPackage("dual-30", "dual-30", "ps5", variant = "dual", includedPlayers = 2,
                     maxPlayers = 4, kind = "base", name = "Dual 30", durationMinutes = 30, priceMinor = 10_000),
+                GamingPackage("dual-60", "dual-60", "ps5", variant = "dual", includedPlayers = 2,
+                    maxPlayers = 4, kind = "base", name = "Dual 60", durationMinutes = 60, priceMinor = 16_000),
             ),
             everSynced = true, refreshing = false, activeShiftId = "fixture-shift",
             activeShiftServerConfirmed = true, online = true,
