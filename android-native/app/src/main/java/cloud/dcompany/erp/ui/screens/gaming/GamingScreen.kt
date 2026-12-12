@@ -2909,6 +2909,12 @@ private fun ColumnScope.GamingCommandTableOwner(
                         // this side pane. A routine inline editor temporarily
                         // replaces it so the form starts beside the ring,
                         // rather than below the viewport.
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalGamingCompactSelectedTools provides (
+                                selectedWorkspaceGeometry.fourZone && fixedTabletWorkspace &&
+                                    density.fontScale <= 1.15f && stableExpansionHeight <= 320.dp
+                            ),
+                        ) {
                         GamingStationCard(
         station = selectedStation,
         session = selectedSession,
@@ -2972,6 +2978,7 @@ private fun ColumnScope.GamingCommandTableOwner(
         showSelectedWorkspaceHierarchy = true,
         modifier = Modifier.fillMaxWidth(),
     )
+                        }
                     }
                 }
                 if (
@@ -4731,16 +4738,17 @@ private fun GamingElapsedRing(
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(clock, color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(clockLabel, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall)
-            detail?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall)
-            }
-        }
+        GamingRingCenterReadout(
+            label = clockLabel,
+            primary = clock,
+            detail = detail,
+            radiusFraction = 0.5f,
+            radiusInset = 28.dp,
+            primaryStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            labelStyle = MaterialTheme.typography.labelSmall,
+            detailStyle = MaterialTheme.typography.labelSmall,
+            labelFirst = false,
+        )
     }
 }
 
@@ -6322,6 +6330,9 @@ private fun GamingStartingSessionActions(
     }
 }
 
+private val LocalGamingCompactSelectedTools =
+    androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 private fun GamingActiveSessionActions(
     session: GameSession,
@@ -6349,8 +6360,9 @@ private fun GamingActiveSessionActions(
     showHierarchyLabels: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val showToolsHierarchy = showHierarchyLabels && !LocalGamingCompactSelectedTools.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        if (showHierarchyLabels) GamingSelectedActionGroupLabel("SESSION TOOLS")
+        if (showToolsHierarchy) GamingSelectedActionGroupLabel("SESSION TOOLS")
         val pauseSupportMessage = when {
             !online -> "Reconnect to pause or resume safely across devices."
             session.pauseVersion == null ->
@@ -6430,7 +6442,7 @@ private fun GamingActiveSessionActions(
             ) else emptyList()
             Column(
                 verticalArrangement = Arrangement.spacedBy(
-                    if (showHierarchyLabels) Spacing.lg else actionSpacing,
+                    if (showToolsHierarchy) Spacing.lg else actionSpacing,
                 ),
             ) {
                 actions.chunked(columns).forEach { rowActions ->

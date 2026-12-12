@@ -44,6 +44,25 @@ class ExecutiveEntryPresentationTest {
     }
 
     @Test
+    fun `wide feedback reserve keeps default geometry and respects available height`() {
+        val normal = loginWideGeometry(1_280f, 800f)
+        assertEquals(normal, loginWideGeometry(1_280f, 800f, feedbackVisible = false))
+        val feedback = loginWideGeometry(1_280f, 800f, feedbackVisible = true)
+        assertEquals(494f, normal.panelHeight, 0.01f)
+        assertEquals(590f, feedback.panelHeight, 0.01f)
+        assertEquals((800f - feedback.panelHeight) / 2f, feedback.panelTop, 0.01f)
+        assertEquals(normal.panelLeft, feedback.panelLeft, 0.01f)
+        assertEquals(normal.controlWidth, feedback.controlWidth, 0.01f)
+        assertEquals(normal.formTop, feedback.formTop, 0.01f)
+        listOf(740f, 550f, 420f, 40f, 0f).forEach { height ->
+            val geometry = loginWideGeometry(1_280f, height, fontScale = 1.5f, feedbackVisible = true)
+            assertTrue(geometry.panelHeight <= (height - 32f).coerceAtLeast(0f))
+            assertTrue(geometry.panelTop >= 0f)
+            assertTrue(geometry.panelTop + geometry.panelHeight <= height)
+        }
+    }
+
+    @Test
     fun `wide composition keeps the reference glass panel inset and IME responsive`() {
         val geometry = loginWideGeometry(containerWidth = 1_280f, containerHeight = 800f)
         val imeGeometry = loginWideGeometry(containerWidth = 1_280f, containerHeight = 420f)

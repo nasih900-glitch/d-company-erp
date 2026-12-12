@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -429,36 +427,16 @@ internal fun GamingDurationDial(
                     )
                 }
             }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Text(
-                    readout?.label ?: "DURATION",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-                Text(
-                    readout?.primary ?: "${selected.minutes} min",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = if (compactCentre) MaterialTheme.typography.headlineLarge
-                        else MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-                HorizontalDivider(
-                    modifier = Modifier.width(dialSize * 0.42f),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                )
-                Text(
-                    readout?.detail ?: selected.totalMinor.asRupees(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-            }
+            GamingRingCenterReadout(
+                label = readout?.label ?: "DURATION",
+                primary = readout?.primary ?: "${selected.minutes} min",
+                detail = readout?.detail ?: selected.totalMinor.asRupees(),
+                radiusFraction = 0.40f * (74f / 96f),
+                radiusInset = 3.dp,
+                primaryStyle = (if (compactCentre) MaterialTheme.typography.headlineLarge
+                    else MaterialTheme.typography.displaySmall).copy(fontWeight = FontWeight.Bold),
+                showDivider = true,
+            )
         }
         if (showChoiceChips && readout == null) {
             Column(

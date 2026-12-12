@@ -306,6 +306,7 @@ internal fun loginWideGeometry(
     containerWidth: Float,
     containerHeight: Float,
     fontScale: Float = 1f,
+    feedbackVisible: Boolean = false,
 ): LoginWideGeometry {
     require(containerWidth.isFinite() && containerWidth > 0f)
     require(containerHeight.isFinite() && containerHeight >= 0f)
@@ -322,7 +323,9 @@ internal fun loginWideGeometry(
     val panelHorizontalInset = minOf(72f, compositionWidth * 0.06f)
     // The GTA prototype keeps a compact 420x494 card centered on the scene.
     // Let it contract only when the available viewport is genuinely shorter.
-    val panelHeight = minOf(494f, (compositionHeight - 32f).coerceAtLeast(0f))
+    // Feedback needs space ahead of Sign in; retain the prototype height when absent.
+    val panelHeight = minOf(494f + if (feedbackVisible) 96f else 0f,
+        (compositionHeight - 32f).coerceAtLeast(0f))
     val panelVerticalInset = ((compositionHeight - panelHeight) / 2f).coerceAtLeast(0f)
     val formZoneWidth = minOf(420f, compositionWidth * 0.36f)
     val canonicalFormTop = minOf(104f, panelHeight)
@@ -536,6 +539,7 @@ internal fun LoginWorkspace(
                     containerWidth = maxWidth.value,
                     containerHeight = maxHeight.value,
                     fontScale = LocalDensity.current.fontScale,
+                    feedbackVisible = error != null || successNotice != null,
                 )
                 Box(Modifier.fillMaxSize().testTag("login-layout-wide")) {
                     LoginGlassPanel(

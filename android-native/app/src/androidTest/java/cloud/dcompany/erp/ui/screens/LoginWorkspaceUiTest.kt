@@ -161,6 +161,36 @@ class LoginWorkspaceUiTest {
     }
 
     @Test
+    fun wideExpiredSessionNoticeAndSubmitAreFullyVisibleWithoutScrolling() {
+        val notice = "Your access changed or this sign-in expired. Sign in again. Ask a manager if this was unexpected."
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
+                LoginTestTheme(AppearancePreference.Night) {
+                    Box(Modifier.width(1_280.dp).height(740.dp)) {
+                        LoginWorkspace(false, notice, { _, _ -> }, AppearancePreference.Night, {}, onRecover = {})
+                    }
+                }
+            }
+        }
+        val panel = compose.onNodeWithTag("login-form-zone").fetchSemanticsNode().boundsInRoot
+        listOf("login-notice", "login-submit").forEach { tag ->
+            val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+            val bounds = node.boundsInRoot
+            assertTrue("$tag must be fully visible before scrolling: $bounds size=${node.size} panel=$panel",
+                node.size.width > 0 && node.size.height > 0 &&
+                    kotlin.math.abs(bounds.width - node.size.width) <= 1f &&
+                    kotlin.math.abs(bounds.height - node.size.height) <= 1f &&
+                    bounds.left >= panel.left - 1f && bounds.right <= panel.right + 1f &&
+                    bounds.top >= panel.top - 1f && bounds.bottom <= panel.bottom + 1f)
+        }
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        val noticeBounds = compose.onNodeWithTag("login-notice").fetchSemanticsNode().boundsInRoot
+        val submitBounds = compose.onNodeWithTag("login-submit").fetchSemanticsNode().boundsInRoot
+        assertTrue("Full notice remains before Sign in", noticeBounds.bottom <= submitBounds.top)
+    }
+
+    @Test
     fun compactKeyboardHeightWithLargeTypeKeepsErrorsAndSubmitReachable() {
         compose.setContent {
             val density = LocalDensity.current

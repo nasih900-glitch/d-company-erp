@@ -140,13 +140,15 @@ internal fun SettingsScreen(
         Modifier.fillMaxSize().padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        PremiumTabBar(
-            options = visibleTabs.map { TabOption(it.name, it.label) },
-            selectedId = activeTab.name,
-            onSelect = { id ->
-                visibleTabs.firstOrNull { it.name == id }?.let(vm::selectTab)
-            },
-        )
+        if (visibleTabs.size > 1) {
+            PremiumTabBar(
+                options = visibleTabs.map { TabOption(it.name, it.label) },
+                selectedId = activeTab.name,
+                onSelect = { id ->
+                    visibleTabs.firstOrNull { it.name == id }?.let(vm::selectTab)
+                },
+            )
+        }
         Box(
             Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.TopCenter,
@@ -539,7 +541,7 @@ private fun AccountTab(
                 InfoRow("Email", state.me!!.email)
                 if (state.me!!.roles.isNotEmpty()) {
                     PanelDivider()
-                    InfoRow("Roles", state.me!!.roles.joinToString(", "))
+                    InfoRow("Roles", state.me!!.roles.joinToString(", ") { cloud.dcompany.erp.core.auth.roleDisplayLabel(it) })
                 }
                 state.me!!.branchName?.takeIf(String::isNotBlank)?.let { branchName ->
                     PanelDivider()
