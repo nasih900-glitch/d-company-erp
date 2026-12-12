@@ -1587,7 +1587,8 @@ private fun WorkspaceHeader(
             )
             .testTag("workspace-header"),
     ) {
-        val wideUtility = !compact && maxWidth >= 920.dp
+        val headerWidth = maxWidth
+        val wideUtility = !compact && headerWidth >= 920.dp
         val outboxVisible = !outboxWorkStatus.isClear || syncing
         val wideLayout = workspaceHeaderLayoutPolicy(maxWidth, outboxVisible)
         val inlineTillName = tillOperator?.takeIf { it.status == TillOperatorStatus.VERIFIED }
@@ -1687,7 +1688,7 @@ private fun WorkspaceHeader(
                             maxLines = 1,
                         )
                     }
-                    if (maxWidth >= 640.dp && inlineTillName != null) {
+                    if (headerWidth >= 640.dp && inlineTillName != null) {
                         Spacer(Modifier.weight(1f))
                         Column(
                             horizontalAlignment = Alignment.End,

@@ -4282,7 +4282,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/home/ExecutiveHomePresentationUiTest.kt': 'bf0a842c7a32bf1e78bde49fdad9cb97313f3f54d6f21859a27c9e32e0c4d836',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/theme/WorkspaceGlassUiTest.kt': '173162faaf4091592f0e68cec240a3a0acddd4f67137f5e90d3188c4a6591bff',
     'android-native/app/src/main/java/cloud/dcompany/erp/MainActivity.kt': '1c943aff2209efe617e8ac89e9e920fe6eb75425c1d07424e87bef048c285deb',
-    'android-native/app/src/main/java/cloud/dcompany/erp/ui/Nav.kt': '9a065799713ab6e8aa6333bd2972bff8d5c4bbb1d68c1a80f2f94804a275cdfc',
+    'android-native/app/src/main/java/cloud/dcompany/erp/ui/Nav.kt': 'cb0ab7f88108d77de8ce067b8e34cf86b0573d3ccf003ca3ffb17a0cd1a449c8',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/components/DCompanyBrandMark.kt': '8439a19fcfe8d700c15444dd44242b6dbab763235118057dda44164acbee4807',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/LoginScreen.kt': 'f7d3c163befdad89c7b849be18d86beb824ae1c4d8cd3aaf25aae50e6fe8e3cd',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/PosScreen.kt': 'dfb0a57597c4faccdc96c1213315d89a8d79af2b4546e83c77c24e0d32b00ebf',
