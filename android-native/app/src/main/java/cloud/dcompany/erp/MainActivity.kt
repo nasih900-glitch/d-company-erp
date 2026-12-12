@@ -978,6 +978,7 @@ private fun AppRoot(
                     currentDestination = currentDestination,
                     employeeName = s.me.name,
                     tillOperator = tillOperator,
+                    signedInActorUserId = s.me.userId,
                     locationLabel = locationLabel,
                     connectivityProblem = syncAvailability,
                     outboxWorkStatus = outboxWorkStatus,

@@ -313,6 +313,7 @@ internal fun WorkspaceScaffold(
     outboxWorkStatus: OutboxWorkStatus,
     syncing: Boolean,
     tillOperator: TillOperatorDisplay? = null,
+    signedInActorUserId: String? = null,
     pendingSupportCount: Int = 0,
     remoteSupportRequestWaiting: Boolean = false,
     remoteSupportActive: Boolean = false,
@@ -424,10 +425,17 @@ internal fun WorkspaceScaffold(
         val compactViewport = !showNavigationRail &&
             maxHeight <= 800.dp &&
             LocalDensity.current.fontScale <= 1.15f
+        val verifiedTillMatchesActor = tillOperator?.let { display ->
+            display.status == TillOperatorStatus.VERIFIED &&
+                display.verified?.tracking == "recorded" &&
+                !display.verified.operatorName.isNullOrBlank() &&
+                signedInActorUserId?.isNotBlank() == true &&
+                display.verified.operatorUserId == signedInActorUserId
+        } == true
         val routineTillBannerVisible = !(
             compactViewport &&
                 viewportWidth >= 640.dp &&
-                tillOperator?.status == TillOperatorStatus.VERIFIED
+                verifiedTillMatchesActor
             )
         val contentPane: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier) {
@@ -1154,7 +1162,8 @@ private fun ControlDeckBottomNavigation(
     // Four destinations plus More fit at 5×142dp + 4×5dp = 730dp. Below
     // that width each tab flexes instead of clipping the portrait dock.
     val fixedTabWidth = availableWidth >= 730.dp
-    val tabHeight = if (compactViewport) {
+    val inlineTabs = compactViewport && availableWidth >= 730.dp
+    val tabHeight = if (inlineTabs) {
         maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight)
     } else {
         maxOf(48.dp, 22.dp + 2.dp + scaledLabelLineHeight + 8.dp)
@@ -1206,7 +1215,7 @@ private fun ControlDeckBottomNavigation(
                 contentDescription = "${destination.label}. ${destination.description}",
                 testTag = "workspace-dock-${destination.name}",
                 labelTag = "workspace-dock-label-${destination.name}",
-                inline = compactViewport,
+                inline = inlineTabs,
                 selectedContent = selectedContent,
                 normalContent = normalContent,
                 onClick = { onSelect(destination) },
@@ -1224,7 +1233,7 @@ private fun ControlDeckBottomNavigation(
             },
             testTag = "workspace-more-modules",
             labelTag = "workspace-dock-label-More",
-            inline = compactViewport,
+            inline = inlineTabs,
             selectedContent = selectedContent,
             normalContent = normalContent,
             onClick = onOpenMore,

@@ -1188,6 +1188,23 @@ class WorkspaceScaffoldUiTest {
         assertCompactDockGeometry()
     }
 
+    @Test
+    fun narrowDockStacksLabelsAndKeepsDashboardReachableThroughMore() {
+        assertRequestedDisplayHost()
+        render(width = 320.dp, height = 760.dp, fontScale = 1f)
+
+        compose.onNodeWithTag("workspace-bottom-dock").assertIsDisplayed()
+        listOf("Gaming", "Pos", "Shift", "More").forEach { label ->
+            val control = if (label == "More") "workspace-more-modules" else "workspace-dock-$label"
+            compose.onNodeWithTag(control).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            assertTextDoesNotOverflow("workspace-dock-label-$label")
+        }
+        compose.onNodeWithTag("workspace-more-modules").performClick()
+        compose.onNodeWithTag("workspace-more-panel").assertIsDisplayed()
+        compose.onNodeWithTag("workspace-destination-Dashboard").performClick()
+        compose.onNodeWithText("Dashboard count 0").assertIsDisplayed()
+    }
+
     private fun assertCompactDockGeometry() {
         val dockHost = compose.onNodeWithTag("workspace-bottom-dock-host").getUnclippedBoundsInRoot()
         val header = compose.onNodeWithTag("workspace-header").assertIsDisplayed()
