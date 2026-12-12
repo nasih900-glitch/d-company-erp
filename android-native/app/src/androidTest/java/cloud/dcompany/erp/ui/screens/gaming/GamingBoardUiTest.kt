@@ -2726,27 +2726,57 @@ class GamingBoardUiTest {
         val dial = compose.onNodeWithContentDescription("Session duration dial")
         val search = compose.onNodeWithContentDescription("Search saved customers by name or phone")
         val startAction = compose.onNodeWithTag("gaming-start-action")
-        fun completelyVisible(): Boolean = runCatching {
-            val viewports = listOf("short-floor-workspace", "gaming-station-board", "gaming-control-pane").map {
-                compose.onNodeWithTag(it).getUnclippedBoundsInRoot()
+        var lastVisibility = emptyMap<String, String>()
+        fun completelyVisible(): Boolean {
+            val observations = linkedMapOf<String, String>()
+            val viewports = listOf("short-floor-workspace", "gaming-station-board", "gaming-control-pane").map { tag ->
+                try {
+                    compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().also {
+                        observations[tag] = it.toString()
+                    }
+                } catch (failure: AssertionError) {
+                    observations[tag] = "MISSING: ${failure.message}"
+                    lastVisibility = observations
+                    return false
+                }
             }
             val top = viewports.maxOf { it.top }
             val bottom = viewports.minOf { it.bottom }
             val left = viewports.maxOf { it.left }
             val right = viewports.minOf { it.right }
-            listOf(dial, search, startAction).all { node ->
-                val bounds = node.getUnclippedBoundsInRoot()
-                val measured = node.fetchSemanticsNode()
-                val clipped = measured.boundsInRoot
-                measured.size.width > 0 && measured.size.height > 0 &&
-                    clipped.width > 0f && clipped.height > 0f &&
-                    abs(clipped.width - measured.size.width) <= 1f &&
-                    abs(clipped.height - measured.size.height) <= 1f &&
-                    bounds.top >= top - 1.dp && bounds.bottom <= bottom + 1.dp &&
-                    bounds.left >= left - 1.dp && bounds.right <= right + 1.dp
+            val results = listOf("dial" to dial, "customer_search" to search, "start" to startAction).map { (label, node) ->
+                try {
+                    val bounds = node.getUnclippedBoundsInRoot()
+                    val measured = node.fetchSemanticsNode()
+                    val clipped = measured.boundsInRoot
+                    val fullyVisible = measured.size.width > 0 && measured.size.height > 0 &&
+                        clipped.width > 0f && clipped.height > 0f &&
+                        abs(clipped.width - measured.size.width) <= 1f &&
+                        abs(clipped.height - measured.size.height) <= 1f &&
+                        bounds.top >= top - 1.dp && bounds.bottom <= bottom + 1.dp &&
+                        bounds.left >= left - 1.dp && bounds.right <= right + 1.dp
+                    observations[label] = "visible=$fullyVisible boundsDp=$bounds sizePx=${measured.size} clippedPx=$clipped"
+                    fullyVisible
+                } catch (failure: AssertionError) {
+                    observations[label] = "MISSING: ${failure.message}"
+                    false
+                }
             }
-        }.getOrDefault(false)
-        compose.waitUntil(5_000) { completelyVisible() }
+            lastVisibility = observations
+            return results.all { it }
+        }
+        try {
+            compose.waitUntil(5_000) { completelyVisible() }
+        } catch (failure: Throwable) {
+            runCatching {
+                compose.onRoot(useUnmergedTree = true).printToLog("GamingFloorTapVisibility", maxDepth = 50)
+                captureDiagnostic(
+                    "gaming-floor-tap-${viewportWidth}x${viewportHeight}-visibility-failure",
+                    "short-floor-workspace", lastVisibility,
+                )
+            }.onFailure(failure::addSuppressed)
+            throw AssertionError("Floor tap controls are not fully contained: $lastVisibility", failure)
+        }
         dial.assertIsDisplayed()
         search.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         startAction.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -2754,7 +2784,7 @@ class GamingBoardUiTest {
         compose.onNodeWithText("Saved customer").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, mutations) }
         compose.onNodeWithTag("till-current-operator").assertIsDisplayed()
-        capture("gaming-floor-tap-first-viewport-${viewportWidth}x${viewportHeight}.png", "floor-tap-first-viewport")
+        capture("gaming-floor-tap-first-viewport-${viewportWidth}x${viewportHeight}.png", "short-floor-workspace")
     }
 
     @Test

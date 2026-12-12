@@ -4274,7 +4274,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/ExecutiveEntryPresentationUiTest.kt': 'daeeba34a44653d4eb310a7d32846264bd29b66caae48d5ab1e33e2a71a019fc',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/LoginWorkspaceUiTest.kt': 'a18cfc584b22009e121b97f2eb1751b6d26e834c5bcd836032869e550649ddf3',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosGlassUiTest.kt': '5a7a553efe5d378161b708e2d996d40221ae19ecd6a8d650629eaa7f94411183',
-    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingBoardUiTest.kt': '3a3099ebcabf20e660fe5979724c0e110e7064c8f1f57e0286e5c15e36a2fee0',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingBoardUiTest.kt': '21ae9bc6e3a6fa89cea36bdd7a3e6e5c76ef0dff06a6dda65588d912acc71ab6',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingDraftRecreationUiTest.kt': '1bda79051216abdcf2b37026feb340a8816c375cbc48efba32f82f021d9c11a2',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingNextActionUiTest.kt': '50ed28fc207a393c5c6b2fb8bf731c1dc0ec1261bb6410a0b10d956066996233',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingStationFloorUiTest.kt': '28113b7318033e58fd9d14fdc0e190b824fc61df384cce681bb331f70d6f38b7',
