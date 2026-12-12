@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -212,124 +213,135 @@ fun ShiftScreen(
         val scope = rememberCoroutineScope()
         val confirmedShift = state.open?.takeIf { it.server != null || it.local?.serverShiftId != null }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier.widthIn(max = 1180.dp).fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.lgPlus, vertical = Spacing.lg),
+            LazyColumn(
+                Modifier.widthIn(max = 1180.dp).fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = Spacing.lgPlus, vertical = Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(32.dp))
-                    Column {
-                        Text("SHIFT", color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Track. Collect. Close.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-                DailyWorkHub(
-                    operatorLabel = operatorLabel,
-                    operatorDetail = operatorDetail,
-                    onAttendance = onAttendance,
-                    onChangeCashier = if (onHandover != null && confirmedShift != null) {
-                        { onHandover(confirmedShift.shiftId) }
-                    } else null,
-                    onReviewShift = if (state.currentShiftLoaded && (if (openShift == null) access.canOpen else access.canClose)) {
-                        { scope.launch { (if (openShift == null) openReview else closeReview).bringIntoView() }; Unit }
-                    } else null,
-                    hasOpenShopShift = openShift != null,
-                    changeCashierOnline = state.online,
-                    busy = state.busy,
-                )
-                cloud.dcompany.erp.ui.screens.staff.time.InlineSharedAttendance()
-                StartWorkRecovery(vm)
-                state.operationNotice?.let { message ->
-                    Column(Modifier.fillMaxWidth().padding(vertical=Spacing.xs),verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
-                        Text("Shift update",style=MaterialTheme.typography.labelMedium)
-                        Text(message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(vm::dismissOperationNotice) { Text("Dismiss status") }
-                    }
-                }
-                if (!state.currentShiftLoaded) {
-                    ShiftLoadingWorkspace()
-                } else if (state.open == null) {
-                    if (!access.canOpen) {
-                        ViewOnlyNotice(
-                            "Shift opening is view only for this account. Ask an authorised cashier or manager.",
-                        )
-                    }
-                    Box(Modifier.fillMaxWidth().bringIntoViewRequester(openReview)) {
-                        OpenShiftCard(state, vm, access.canOpen)
-                    }
-                } else {
-                    if (!access.canClose) {
-                        ViewOnlyNotice(
-                            "Shift closing is view only for this account. Ask a staff member with Shift close access.",
-                        )
-                    }
-                    BoxWithConstraints(Modifier.fillMaxWidth().testTag("shift-open-workspace")) {
-                        val overview: @Composable (Modifier) -> Unit = { modifier ->
-                            Box(modifier) {
-                            ShiftDashboardOverview(
-                                state = state,
-                                canClose = access.canClose,
-                                presentation = presentation,
-                                onRefresh = vm::load,
-                                onReview = { scope.launch { closeReview.bringIntoView() } },
-                                onReviewPos = onReviewPos,
-                                onReviewGaming = onReviewGaming,
-                            )
+                item(key = "current-shift-panel") {
+                    // Keep jump anchors composed together with their invoking controls.
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(32.dp))
+                            Column {
+                                Text("SHIFT", color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("Track. Collect. Close.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                        val reconciliation: @Composable (Modifier) -> Unit = { modifier ->
-                            Box(modifier.testTag("shift-reconciliation-panel")) {
-                            CloseShiftCard(
-                                state,
-                                access.canClose,
-                                access.canOpen,
-                                compactLayout = true,
-                                reviewAnchor = closeReview,
-                                callbacks = ShiftCloseCallbacks(
-                                    onRetryRejectedOpen = vm::retryRejectedOpen,
-                                    onVerifyAndClearRejectedOpen = vm::verifyAndClearRejectedOpen,
-                                    onContinueShift = vm::continueShift,
-                                    onRetryClose = vm::retryClose,
-                                    onRefresh = vm::load,
-                                    currentShiftIdentity = {
-                                        vm.state.value.open?.let(::shiftCloseUiIdentity)
-                                    },
-                                    onCloseShift = vm::closeShift,
-                                ),
-                            )
+                        DailyWorkHub(
+                            operatorLabel = operatorLabel,
+                            operatorDetail = operatorDetail,
+                            onAttendance = onAttendance,
+                            onChangeCashier = if (onHandover != null && confirmedShift != null) {
+                                { onHandover(confirmedShift.shiftId) }
+                            } else null,
+                            onReviewShift = if (state.currentShiftLoaded && (if (openShift == null) access.canOpen else access.canClose)) {
+                                { scope.launch { (if (openShift == null) openReview else closeReview).bringIntoView() }; Unit }
+                            } else null,
+                            hasOpenShopShift = openShift != null,
+                            changeCashierOnline = state.online,
+                            busy = state.busy,
+                        )
+                        cloud.dcompany.erp.ui.screens.staff.time.InlineSharedAttendance()
+                        StartWorkRecovery(vm)
+                        state.operationNotice?.let { message ->
+                            Column(Modifier.fillMaxWidth().padding(vertical=Spacing.xs),verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
+                                Text("Shift update",style=MaterialTheme.typography.labelMedium)
+                                Text(message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(vm::dismissOperationNotice) { Text("Dismiss status") }
                             }
                         }
-                        if (maxWidth >= 1_000.dp) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                overview(Modifier.weight(0.9f))
-                                reconciliation(Modifier.weight(1.1f))
+                        if (!state.currentShiftLoaded) {
+                            ShiftLoadingWorkspace()
+                        } else if (state.open == null) {
+                            if (!access.canOpen) {
+                                ViewOnlyNotice(
+                                    "Shift opening is view only for this account. Ask an authorised cashier or manager.",
+                                )
+                            }
+                            Box(Modifier.fillMaxWidth().bringIntoViewRequester(openReview)) {
+                                OpenShiftCard(state, vm, access.canOpen)
                             }
                         } else {
-                            Column(
-                                Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                            ) {
-                                overview(Modifier.fillMaxWidth())
-                                reconciliation(Modifier.fillMaxWidth())
+                            if (!access.canClose) {
+                                ViewOnlyNotice(
+                                    "Shift closing is view only for this account. Ask a staff member with Shift close access.",
+                                )
+                            }
+                            BoxWithConstraints(Modifier.fillMaxWidth().testTag("shift-open-workspace")) {
+                                val overview: @Composable (Modifier) -> Unit = { modifier ->
+                                    Box(modifier) {
+                                    ShiftDashboardOverview(
+                                        state = state,
+                                        canClose = access.canClose,
+                                        presentation = presentation,
+                                        onRefresh = vm::load,
+                                        onReview = { scope.launch { closeReview.bringIntoView() } },
+                                        onReviewPos = onReviewPos,
+                                        onReviewGaming = onReviewGaming,
+                                    )
+                                    }
+                                }
+                                val reconciliation: @Composable (Modifier) -> Unit = { modifier ->
+                                    Box(modifier.testTag("shift-reconciliation-panel")) {
+                                    CloseShiftCard(
+                                        state,
+                                        access.canClose,
+                                        access.canOpen,
+                                        compactLayout = true,
+                                        reviewAnchor = closeReview,
+                                        callbacks = ShiftCloseCallbacks(
+                                            onRetryRejectedOpen = vm::retryRejectedOpen,
+                                            onVerifyAndClearRejectedOpen = vm::verifyAndClearRejectedOpen,
+                                            onContinueShift = vm::continueShift,
+                                            onRetryClose = vm::retryClose,
+                                            onRefresh = vm::load,
+                                            currentShiftIdentity = {
+                                                vm.state.value.open?.let(::shiftCloseUiIdentity)
+                                            },
+                                            onCloseShift = vm::closeShift,
+                                        ),
+                                    )
+                                    }
+                                }
+                                if (maxWidth >= 1_000.dp) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        overview(Modifier.weight(0.9f))
+                                        reconciliation(Modifier.weight(1.1f))
+                                    }
+                                } else {
+                                    Column(
+                                        Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                                    ) {
+                                        overview(Modifier.fillMaxWidth())
+                                        reconciliation(Modifier.fillMaxWidth())
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                if (state.open != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    PastShiftsPanel(state, Modifier.fillMaxWidth().height(280.dp))
+                if (state.open != null) {
+                    item(key = "shift-history-panel") {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                            PastShiftsPanel(state, Modifier.fillMaxWidth().height(280.dp))
+                        }
+                    }
                 }
             }
         }

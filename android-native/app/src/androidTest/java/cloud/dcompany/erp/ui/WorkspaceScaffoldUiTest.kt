@@ -1208,11 +1208,11 @@ class WorkspaceScaffoldUiTest {
             val item = compose.onNodeWithTag(control).getUnclippedBoundsInRoot()
             assertTextDoesNotOverflow("workspace-dock-label-$label")
             if (inline) {
-                assertEquals(icon.center.y.value.toDouble(), text.center.y.value.toDouble(), 1.0)
+                assertEquals(((icon.top + icon.bottom) / 2).value.toDouble(), ((text.top + text.bottom) / 2).value.toDouble(), 1.0)
                 assertTrue("Inline labels must follow their icons", text.left >= icon.right)
                 assertEquals(
                     "Each icon and label group must be centered",
-                    item.center.x.value.toDouble(), ((icon.left + text.right) / 2).value.toDouble(), 1.0,
+                    ((item.left + item.right) / 2).value.toDouble(), ((icon.left + text.right) / 2).value.toDouble(), 1.0,
                 )
             } else {
                 assertTrue("Scaled labels must stack below icons", text.top >= icon.bottom)
@@ -1254,8 +1254,8 @@ class WorkspaceScaffoldUiTest {
         assertTrue("compact dock controls must retain a 48dp touch-safe row", dock.bottom - dock.top >= 48.dp)
         assertTrue("compact dock controls must remain inside their host: $dock vs $dockHost", dock.bottom <= dockHost.bottom)
         assertTrue("The capsule must leave room at both sides", dock.left >= dockHost.left + 12.dp && dock.right <= dockHost.right - 12.dp)
-        assertTrue("The five-tab capsule must stay bounded", dock.width <= 680.dp)
-        assertEquals("The capsule must be centered", dockHost.center.x.value.toDouble(), dock.center.x.value.toDouble(), 1.0)
+        assertTrue("The five-tab capsule must stay bounded", dock.right - dock.left <= 680.dp)
+        assertEquals("The capsule must be centered", ((dockHost.left + dockHost.right) / 2).value.toDouble(), ((dock.left + dock.right) / 2).value.toDouble(), 1.0)
         assertEquals(
             "The capsule must leave breathing room above the gesture reserve",
             (dockHost.bottom.value - bottomInsetDp - 6f).toDouble(),
