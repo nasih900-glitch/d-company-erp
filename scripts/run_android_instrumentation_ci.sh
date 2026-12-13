@@ -49,9 +49,29 @@ cd "${android_root}"
 # APK with the project default 2 GiB heap and two Gradle workers. Use the same
 # bounded, in-process compiler envelope as the passing Android release build.
 run_gradle_ci() {
-  ./gradlew --no-daemon --max-workers=1 --stacktrace \
-    '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' \
-    -Pkotlin.compiler.execution.strategy=in-process "$@"
+  local attempt status attempt_log
+  local refresh_dependencies=''
+  for attempt in 1 2 3; do
+    attempt_log="$(mktemp "${diagnostics_dir}/gradle-resolution-XXXXXX")"
+    if ./gradlew --no-daemon --max-workers=1 --stacktrace \
+      '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' \
+      -Pkotlin.compiler.execution.strategy=in-process ${refresh_dependencies:+--refresh-dependencies} "$@" \
+      2>&1 | tee "$attempt_log"; then
+      return 0
+    else
+      status=$?
+    fi
+    # This configuration failure precedes compilation and test execution.
+    # Keep the pinned Maven Central source and retry its transient lookup only.
+    if [ "$attempt" -eq 3 ] || ! grep -Fq \
+      "could not resolve plugin artifact 'org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:2.0.21'" \
+      "$attempt_log"; then
+      return "$status"
+    fi
+    refresh_dependencies=true
+    echo "Retrying pinned Kotlin plugin resolution (attempt $((attempt + 1)) of 3)." >&2
+    sleep "$((attempt * 5))"
+  done
 }
 
 if [[ "${1:-}" == '--assemble-only' && "$#" -eq 1 ]]; then

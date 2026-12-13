@@ -151,8 +151,12 @@ jobs:
             tests/verify_production_installer_lock_metadata.py
       - name: Install physical-audit contract prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends ripgrep postgresql-client-16
+          set -euo pipefail
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$ubuntu_sources" && test ! -L "$ubuntu_sources"
+          apt_options=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o 'Dir::Etc::sourceparts=-' -o Acquire::Retries=2)
+          sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
+          sudo apt-get install "${apt_options[@]}" --yes --no-install-recommends ripgrep postgresql-client-16
       - name: Select and verify PostgreSQL 16 clients
         run: bash infra/scripts/select-ci-postgres16-client.sh
       - name: Install pinned CI Redis prerequisite

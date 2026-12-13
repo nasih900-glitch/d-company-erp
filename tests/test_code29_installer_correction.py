@@ -990,7 +990,7 @@ def test_live_coordinated_identity_is_version_name_3_1_47_with_build_55() -> Non
 
     build = _current("android-native/app/build.gradle.kts")
     assert build.count("versionCode = 91") == 1
-    assert build.count('versionName = "3.1.88"') == 1
+    assert build.count('versionName = "3.1.89"') == 1
 
     historical_build44 = _historical_bytes(
         CODE30_4_BUILD44_BASE, "android-native/app/build.gradle.kts"
@@ -1026,7 +1026,7 @@ def test_live_coordinated_identity_is_version_name_3_1_47_with_build_55() -> Non
             REVIEWED_CODE30_2_SHA256[".env.production.example"],
         ),
     )
-    assert "APP_VERSION=3.1.88" in actual_env
+    assert "APP_VERSION=3.1.89" in actual_env
     assert "ANDROID_MIN_SUPPORTED_VERSION_CODE=8" in actual_env
     assert "ANDROID_LATEST_VERSION_CODE=8" in actual_env
     assert "CLIENT_COMPATIBILITY_POLICY_REVISION=1" in actual_env
