@@ -1,0 +1,28 @@
+# Build 91 / 3.1.91
+
+This coordinated Android, web and backend candidate retains Android code 91,
+Room 58, Alembic 0105 and the reviewed original GTA feature code. Historical
+3.1.90 source and its candidate record remain immutable.
+
+POS instrumentation establishes a keyboard-free catalogue viewport and scrolls
+initially by product key. It verifies the same product is visible after leaving
+and returning to POS, together with the retained query, category, draft and
+quantity. Settings instrumentation waits for the actual Account scroll owner
+and retains the offline fallback, role boundary and physical swipe assertions.
+
+## Release procedure
+
+1. Verify the complete repository suite and clean offer preflight with tag
+   `v3.1.91`, then the protected Android instrumentation and signing gates.
+2. Verify package `cloud.dcompany.erp`, code 91, version `3.1.91`, the original
+   signing certificate and exact release manifest digest.
+3. Rehearse the signed in-place upgrade with retained offline work, Gaming to
+   POS, held bills, checkout and handover.
+4. Bind reviewed Build 91 upgrade evidence to the candidate commit and source
+   archive digest, deploy through the guarded installer and verify the matching
+   backend and web before staging the exact signed APK.
+5. Activate the offer through the designated release controller after verifying
+   that the shop tablet is idle and synced.
+
+The current installer and staging path refuse earlier unpublished Build 91
+versions, including 3.1.90. This document does not establish an offered update.
