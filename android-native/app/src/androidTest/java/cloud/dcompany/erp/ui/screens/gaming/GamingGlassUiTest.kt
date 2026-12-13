@@ -419,8 +419,14 @@ class GamingGlassUiTest {
             .assertCountEquals(0)
         compose.onAllNodesWithText("Notes", substring = true, useUnmergedTree = true)
             .assertCountEquals(0)
-        compose.onNodeWithTag("gaming-selected-action-group-session-tools", useUnmergedTree = true)
-            .performScrollTo().assertIsDisplayed()
+        fun revealSessionTools() {
+            compose.onNode(
+                hasText("Extend") and hasClickAction() and
+                    hasAnyAncestor(hasTestTag("gaming-selected-tools-surface")),
+            ).performScrollTo().assertIsDisplayed().assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp)
+        }
+        revealSessionTools()
         compose.onAllNodesWithTag("gaming-primary-action-host", useUnmergedTree = true)
             .assertCountEquals(1)
         compose.onNodeWithTag("gaming-primary-action-host", useUnmergedTree = true)
@@ -440,8 +446,7 @@ class GamingGlassUiTest {
         compose.onNodeWithTag("gaming-player-inline-close")
             .performScrollTo().assertIsDisplayed().assertHasClickAction()
             .assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithTag("gaming-selected-action-group-session-tools", useUnmergedTree = true)
-            .performScrollTo().assertIsDisplayed()
+        revealSessionTools()
         val addDrinks = compose.onNode(
             hasText("Add drinks") and hasClickAction() and
                 hasAnyAncestor(hasTestTag("gaming-detail-viewport")),
@@ -455,8 +460,7 @@ class GamingGlassUiTest {
         compose.onNodeWithTag("gaming-drinks-inline-close")
             .performScrollTo().assertIsDisplayed().assertHasClickAction()
             .assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithTag("gaming-selected-action-group-session-tools", useUnmergedTree = true)
-            .performScrollTo().assertIsDisplayed()
+        revealSessionTools()
         compose.runOnIdle {
             assertEquals("Closing drinks must not invoke the legacy dialog callback", 0, fixture.addItemsCalls)
         }

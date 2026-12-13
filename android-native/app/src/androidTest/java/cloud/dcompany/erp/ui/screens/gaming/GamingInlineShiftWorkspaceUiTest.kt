@@ -466,12 +466,6 @@ class GamingInlineShiftWorkspaceUiTest {
         )
         revealShiftDetailTarget(customerSearch, "Saved-customer search")
         customerSearch.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performTextInput("Retained")
-        val retainedCustomer = compose.onNode(
-            hasText("Retained Customer") and hasClickAction() and
-                hasAnyAncestor(hasTestTag("gaming-control-pane")),
-        )
-        revealShiftDetailTarget(retainedCustomer, "Retained Customer result")
-        retainedCustomer.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle { focus.clearFocus(force = true); keyboard?.hide() }
         compose.waitUntil(5_000L) {
             compose.runOnIdle {
@@ -480,6 +474,13 @@ class GamingInlineShiftWorkspaceUiTest {
                 insets != null && !insets.isVisible(ime) && insets.getInsets(ime).bottom == 0
             }
         }
+        compose.waitForIdle()
+        val retainedCustomer = compose.onNode(
+            hasText("Retained Customer") and hasClickAction() and
+                hasAnyAncestor(hasTestTag("gaming-control-pane")),
+        )
+        revealShiftDetailTarget(retainedCustomer, "Retained Customer result")
+        retainedCustomer.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         val start = compose.onNodeWithTag("gaming-start-action")
         revealShiftDetailTarget(start, "Blocked Start")
         start.assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp)
@@ -500,6 +501,9 @@ class GamingInlineShiftWorkspaceUiTest {
         compose.onNodeWithContentDescription("Search saved customers by name or phone").assertDoesNotExist()
         assertPermanentRingGeometry(requireFullContainment = false)
         compose.runOnIdle { assertEquals(0, starts) }
+        // Settle the compact viewport before focusing the input or opening its real IME.
+        compose.runOnIdle { viewportHeight.value = 480.dp }
+        compose.waitForIdle()
         val openingFloat = compose.onNodeWithContentDescription("Opening float, zero")
         revealShiftDetailTarget(openingFloat, "Opening float")
         openingFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
@@ -507,8 +511,6 @@ class GamingInlineShiftWorkspaceUiTest {
         openingFloat.performTextReplacement("25")
         val populatedFloat = compose.onNodeWithContentDescription("Opening float, 25")
         populatedFloat.assertExists()
-        // Also constrain the shell to an IME-sized viewport, independently of emulator IME choice.
-        compose.runOnIdle { viewportHeight.value = 480.dp }
         revealShiftDetailTarget(populatedFloat, "Populated opening float")
         populatedFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performImeAction()
         assertPermanentRingGeometry(requireFullContainment = false)
