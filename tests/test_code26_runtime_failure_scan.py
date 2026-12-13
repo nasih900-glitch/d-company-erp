@@ -22,7 +22,7 @@ def test_complete_contract_lanes_install_the_required_real_scanner() -> None:
     root = RUNNER.parents[1]
     for workflow in ("ci.yml", "release.yml"):
         source = (root / ".github/workflows" / workflow).read_text(encoding="utf-8")
-        install = source.index("sudo apt-get install --yes --no-install-recommends ripgrep")
+        install = source.index('sudo apt-get install "${apt_options[@]}" --yes --no-install-recommends ripgrep')
         contracts = source.index("run: python -m pytest tests")
         assert install < contracts, f"{workflow} must provision ripgrep before exercising its contract"
 

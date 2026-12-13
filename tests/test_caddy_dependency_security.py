@@ -1431,6 +1431,17 @@ def test_caddy_binary_hash_is_coordinated_across_ci_and_release() -> None:
             anchor = '            --build-context openssl_backport="$openssl_backport_context" \\\n'
             assert expected.count(anchor) == 4
             expected = expected.replace(anchor, "")
+        expected = _replace_once(
+            expected,
+            "          sudo apt-get update\n"
+            "          sudo apt-get install --yes --no-install-recommends ripgrep postgresql-client-16\n",
+            "          set -euo pipefail\n"
+            "          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources\n"
+            '          test -f "$ubuntu_sources" && test ! -L "$ubuntu_sources"\n'
+            '          apt_options=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o \'Dir::Etc::sourceparts=-\' -o Acquire::Retries=2)\n'
+            '          sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update\n'
+            '          sudo apt-get install "${apt_options[@]}" --yes --no-install-recommends ripgrep postgresql-client-16\n',
+        )
         assert workflow.read_text(encoding="utf-8") == expected
 
     assert "go 1.26.9" in GO_MOD.read_text(encoding="utf-8")
