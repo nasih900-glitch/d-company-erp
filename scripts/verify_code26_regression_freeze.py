@@ -4353,7 +4353,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/settings/SettingsAccountScrollUiTest.kt': '5e6f9e3dff0fd6f529ea80bcb8ed405d1b7d118e4e69874608d12b85b792180f',
     'docs/V3_1_91_RELEASE_CANDIDATE.md': 'e694015f2bb3ec8133b8f7a4a99a8ca3abed3309fa627adf5bf234ce4bc069e9',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingGlassUiTest.kt': '6ab582443e0cfea9fddbbf168d700c1739efce7bc9471524e3cb0f6b7fecfecf',
-    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingInlineShiftWorkspaceUiTest.kt': '7e86d3c8e5260ce9ad105ca9404347444d3b1d8f385d83b0bc496f1d35d342c4',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/gaming/GamingInlineShiftWorkspaceUiTest.kt': '4fcd148d9d49a77dc61c021ce12dafd0cb14091ad615a1e8c2a541c3237ee79a',
 }
 REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(
     path
