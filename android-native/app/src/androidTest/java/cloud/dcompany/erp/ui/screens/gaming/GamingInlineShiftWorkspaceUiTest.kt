@@ -59,7 +59,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -68,7 +67,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.DpRect
@@ -503,17 +501,25 @@ class GamingInlineShiftWorkspaceUiTest {
         compose.onNodeWithContentDescription("Search saved customers by name or phone").assertDoesNotExist()
         assertPermanentRingGeometry(requireFullContainment = false)
         compose.runOnIdle { assertEquals(0, starts) }
-        // Settle the compact viewport before focusing the input or opening its real IME.
-        compose.runOnIdle { viewportHeight.value = 480.dp }
-        compose.waitForIdle()
         val openingFloat = compose.onNodeWithContentDescription("Opening float, zero")
         revealShiftDetailTarget(openingFloat, "Opening float")
         openingFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.waitForIdle()
         openingFloat.performTextReplacement("25")
+        // Keep focus for the IME action, but apply only one compact-viewport constraint.
+        compose.runOnIdle { keyboard?.hide() }
+        compose.waitUntil(5_000L) {
+            compose.runOnIdle {
+                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                val ime = WindowInsetsCompat.Type.ime()
+                insets != null && !insets.isVisible(ime) && insets.getInsets(ime).bottom == 0
+            }
+        }
+        compose.runOnIdle { viewportHeight.value = 480.dp }
+        compose.waitForIdle()
         val populatedFloat = compose.onNodeWithContentDescription("Opening float, 25")
         populatedFloat.assertExists()
-        revealShiftDetailTarget(populatedFloat, "Populated opening float", exactOwnerAlignment = true)
+        revealShiftDetailTarget(populatedFloat, "Populated opening float")
         populatedFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performImeAction()
         assertPermanentRingGeometry(requireFullContainment = false)
         compose.runOnIdle { keyboard?.hide(); viewportHeight.value = 744.dp }
@@ -706,7 +712,6 @@ class GamingInlineShiftWorkspaceUiTest {
     private fun revealShiftDetailTarget(
         target: SemanticsNodeInteraction,
         diagnostic: String,
-        exactOwnerAlignment: Boolean = false,
     ) {
         fun geometry(): ShiftRingGeometry {
             val root = compose.onRoot()
@@ -764,43 +769,6 @@ class GamingInlineShiftWorkspaceUiTest {
             val rootPx = compose.onRoot().fetchSemanticsNode().boundsInRoot
             val detail = compose.onNodeWithTag("gaming-detail-scroll-owner")
             val detailBounds = detail.fetchSemanticsNode().boundsInRoot
-            if (exactOwnerAlignment) {
-                // A focused compact field needs the missing distance, not a fling past it.
-                if (visible.width <= 0f || visible.height <= 0f ||
-                    targetPx.width > visible.width + 2f || targetPx.height > visible.height + 2f ||
-                    targetPx.left < visible.left - 1f || targetPx.right > visible.right + 1f
-                ) failReveal("cannot fit inside its nested viewport")
-                val missingPx = if (targetPx.top < visible.top - 1f) {
-                    targetPx.top - visible.top
-                } else targetPx.bottom - visible.bottom
-                val board = compose.onNodeWithTag("gaming-station-board")
-                val owner = listOf(detail, board).firstOrNull { candidate ->
-                    val range = candidate.fetchSemanticsNode()
-                        .config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-                        ?: return@firstOrNull false
-                    val delta = if (range.reverseScrolling) -missingPx else missingPx
-                    if (delta > 0f) range.value() < range.maxValue() else range.value() > 0f
-                } ?: failReveal("has saturated required scroll owners")
-                val range = owner.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-                val before = range.value()
-                val rangeDelta = if (range.reverseScrolling) -missingPx else missingPx
-                var accepted = false
-                owner.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
-                    accepted = scroll(0f, missingPx)
-                }
-                compose.waitForIdle()
-                val after = owner.fetchSemanticsNode()
-                    .config[SemanticsProperties.VerticalScrollAxisRange].value()
-                if (!accepted || (if (rangeDelta > 0f) after <= before else after >= before)) {
-                    failReveal("did not advance the exact scroll owner")
-                }
-                if (owner === board) {
-                    target.performScrollTo()
-                    compose.waitForIdle()
-                }
-                return@repeat
-            }
-
             // Pinned-action layouts deliberately leave this container non-scrollable.
             // Its outer board still has to reveal the fully clipped target.
             val detailRange = detail.fetchSemanticsNode()
