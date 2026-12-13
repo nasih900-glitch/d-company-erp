@@ -130,7 +130,7 @@ class SettingsAccountScrollUiTest {
             .performClick()
 
         awaitRouteReadiness("Settings rail selection") { selectedSettingsRailCount() == 1 }
-        awaitRouteReadiness("Account tab") { textCount("Account") == 1 }
+        awaitRouteReadiness("Account scroll owner") { accountScrollOwnerCount() == 1 }
         awaitRouteReadiness("requested workspace glass") { tagCount("workspace-glass-ready-workspace") == 1 }
         awaitRouteReadiness("Settings background card") { tagCount("workspace-background-settings") == 1 }
         awaitRouteReadiness("offline Account fallback") {
@@ -216,11 +216,19 @@ class SettingsAccountScrollUiTest {
         )
     }
 
-    private fun accountScrollOwner(): SemanticsNodeInteraction = compose.onNode(
+    private fun accountScrollOwnerMatcher(): SemanticsMatcher =
         SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
-            hasAnyDescendant(hasTestTag("workspace-background-settings")),
+            hasAnyDescendant(hasTestTag("workspace-background-settings"))
+
+    private fun accountScrollOwner(): SemanticsNodeInteraction = compose.onNode(
+        accountScrollOwnerMatcher(),
         useUnmergedTree = true,
     )
+
+    private fun accountScrollOwnerCount(): Int = compose.onAllNodes(
+        accountScrollOwnerMatcher(),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().size
 
     private fun awaitRouteReadiness(label: String, predicate: () -> Boolean) {
         try {
@@ -254,7 +262,7 @@ class SettingsAccountScrollUiTest {
     private fun routeReadinessCounts(): String = listOf(
         "settingsRail=${tagCount("workspace-rail-Settings")}",
         "settingsSelected=${selectedSettingsRailCount()}",
-        "accountTab=${textCount("Account")}",
+        "accountScrollOwner=${accountScrollOwnerCount()}",
         "glassReady=${tagCount("workspace-glass-ready-workspace")}",
         "backgroundSettings=${tagCount("workspace-background-settings")}",
         "profileBody=${textCount("The account currently signed in on this tablet.")}",

@@ -4339,7 +4339,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'tests/test_unreviewed_build72_hold.py': '59059a5b0659a4abd746cbc0964f9f99587efc88db79a2184187bb1ac99313ff',
     'tests/test_verified_pip_bootstrap.py': '508b2fc2425577178071f72d234a7ac528dbdc35cd008a57173473cc0ef33254',
     'tests/verify_production_installer_lock_metadata.py': '5983eefa409ecfa8e8a3f9ced66ef5eeea2a92385dae2dbb9b20ab5d5f3eeba6',
-    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosEmptyCatalogueUiTest.kt': '5db0162bb86a28cc960832b0bc916dd998bc328140d1568d19d80e2c1dddac13',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/PosEmptyCatalogueUiTest.kt': '5d512490ae85e4a41ea3ac695ca44d334936e19468bf2ca8968601014c810d63',
     'android-native/app/src/main/java/cloud/dcompany/erp/ui/screens/customers/CustomersScreen.kt': 'ea24c44bd19c2dc240d734199540b98f72bc9d31fc0283627bcc93ff46cd9144',
     'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/WorkspaceTillStatusUiTest.kt': '8840a736c397905b11d9786a475b6a720525d286c63476ba464605c1ecc06157',
     '.github/workflows/ci.yml': 'cdf3ba7380a891a07a5d75b99c7bc8921410d22efcb64be41ef01988bfaade26',
@@ -4350,6 +4350,7 @@ REVIEWED_CODE30_4_BUILD91_PATCH_SHA256 = {
     'tests/test_caddy_dependency_security.py': 'f2a0e88638852e7286c4f5c497791614f95e8a19fa64a212b805b797270f8559',
     'tests/test_code26_runtime_failure_scan.py': '754ec2c0f10434d2ce49327af80379584b40486da8aa38efbec7a95f1853593e',
     'docs/V3_1_90_RELEASE_CANDIDATE.md': 'f0720f64d3de078a1810a7b9b4fe2770e99fc5f035795245aee778f32366b590',
+    'android-native/app/src/androidTest/java/cloud/dcompany/erp/ui/screens/settings/SettingsAccountScrollUiTest.kt': '5e6f9e3dff0fd6f529ea80bcb8ed405d1b7d118e4e69874608d12b85b792180f',
 }
 REVIEWED_CODE30_4_PRODUCTION_PATHS = frozenset(
     path

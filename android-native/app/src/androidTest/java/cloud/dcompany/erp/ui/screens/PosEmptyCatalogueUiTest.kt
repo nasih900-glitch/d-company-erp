@@ -55,6 +55,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -576,11 +577,25 @@ class PosEmptyCatalogueUiTest {
         compose.onNode(
             hasSetTextAction() and hasText("Search items…"),
         ).performTextReplacement("Audit Drink")
+        // Record the catalogue position after the platform keyboard releases its viewport.
+        compose.runOnIdle {
+            val window = compose.activity.window
+            WindowCompat.getInsetsController(window, window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        }
+        compose.waitUntil(5_000L) {
+            compose.runOnIdle {
+                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                insets != null && !insets.isVisible(WindowInsetsCompat.Type.ime()) &&
+                    insets.getInsets(WindowInsetsCompat.Type.ime()).bottom == 0
+            }
+        }
+        compose.waitForIdle()
         val productGrid = hasScrollToIndexAction() and
             hasAnyAncestor(hasTestTag("pos-catalog")) and
             SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
         compose.onAllNodes(productGrid).assertCountEquals(1)
-        compose.onNode(productGrid).performScrollToIndex(29)
+        compose.onNode(productGrid).performScrollToKey("drink-30")
         compose.onNodeWithTag("pos-product-drink-30").assertIsDisplayed().performClick()
         compose.onAllNodesWithText("Audit Drink 30").assertCountEquals(2)
 
@@ -602,6 +617,10 @@ class PosEmptyCatalogueUiTest {
         compose.runOnIdle {
             assertEquals("drinks", state.value.selectedCategoryId)
             assertEquals(listOf("drink-30"), state.value.cart.map { it.item.id })
+            assertEquals(listOf(1), state.value.cart.map { it.qty })
+            assertEquals("draft-retention", state.value.draftLocalId)
+            assertEquals(1L, state.value.draftRevision)
+            assertEquals(SyncState.DRAFT, state.value.draftState)
         }
     }
 
