@@ -68,4 +68,3 @@ jobs:
             android-native/app/build/reports/androidTests/
             android-native/app/build/outputs/androidTest-results/
             android-native/app/build/outputs/ci-diagnostics/
-
