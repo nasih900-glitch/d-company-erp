@@ -40,6 +40,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -59,6 +60,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -518,7 +520,16 @@ class GamingInlineShiftWorkspaceUiTest {
         compose.runOnIdle { viewportHeight.value = 480.dp }
         compose.waitForIdle()
         val populatedFloat = compose.onNodeWithContentDescription("Opening float, 25")
-        populatedFloat.assertExists()
+        // Reproduce the hosted board-end state. A pinned editor can still have
+        // semantics while the entire form is outside the compact viewport.
+        boardNode.performScrollToKey("station-row-${stations.last().id}")
+        compose.waitForIdle()
+        populatedFloat.assertExists().assertIsNotDisplayed()
+        // This synthetic resize has no IME inset to trigger the real keyboard
+        // anchor. Restore the keyed slot before measuring its nested viewport.
+        boardNode.performScrollToKey("station-controls-ps5-2")
+        compose.waitForIdle()
+        compose.onNodeWithTag("gaming-inline-expansion-ps5-2").assertIsDisplayed()
         revealShiftDetailTarget(populatedFloat, "Populated opening float")
         populatedFloat.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performImeAction()
         assertPermanentRingGeometry(requireFullContainment = false)
@@ -766,6 +777,7 @@ class GamingInlineShiftWorkspaceUiTest {
             if (measured.inside) return
             val targetPx = measured.target
             val visible = measured.visible
+            if (visible.isEmpty) failReveal("has no visible detail viewport")
             val rootPx = compose.onRoot().fetchSemanticsNode().boundsInRoot
             val detail = compose.onNodeWithTag("gaming-detail-scroll-owner")
             val detailBounds = detail.fetchSemanticsNode().boundsInRoot
