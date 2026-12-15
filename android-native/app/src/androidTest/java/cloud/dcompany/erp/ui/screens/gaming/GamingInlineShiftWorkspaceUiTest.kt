@@ -1,6 +1,7 @@
 package cloud.dcompany.erp.ui.screens.gaming
 
 import android.graphics.Bitmap
+import android.graphics.Rect as AndroidRect
 import android.os.Bundle
 import android.os.Process
 import android.view.ViewConfiguration
@@ -466,22 +467,44 @@ class GamingInlineShiftWorkspaceUiTest {
         val customerSearch = compose.onNodeWithContentDescription(
             "Search saved customers by name or phone",
         )
+        // A cold IME can report zero insets before the pending show arrives.
+        // Observe both transitions so that late keyboard work cannot move a result under the tap.
+        fun awaitEditorIme(visible: Boolean) {
+            compose.waitUntil(10_000L) {
+                compose.runOnIdle {
+                    val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                    val ime = WindowInsetsCompat.Type.ime()
+                    insets != null && insets.isVisible(ime) == visible &&
+                        (insets.getInsets(ime).bottom > 0) == visible
+                }
+            }
+            compose.waitForIdle()
+        }
         revealShiftDetailTarget(customerSearch, "Saved-customer search")
         customerSearch.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performTextInput("Retained")
+        awaitEditorIme(visible = true)
         compose.runOnIdle { focus.clearFocus(force = true); keyboard?.hide() }
-        compose.waitUntil(5_000L) {
-            compose.runOnIdle {
-                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-                val ime = WindowInsetsCompat.Type.ime()
-                insets != null && !insets.isVisible(ime) && insets.getInsets(ime).bottom == 0
-            }
-        }
-        compose.waitForIdle()
+        awaitEditorIme(visible = false)
         val retainedCustomer = compose.onNode(
             hasText("Retained Customer") and hasClickAction() and
                 hasAnyAncestor(hasTestTag("gaming-control-pane")),
         )
         revealShiftDetailTarget(retainedCustomer, "Retained Customer result")
+        val resultNode = retainedCustomer.fetchSemanticsNode()
+        compose.runOnIdle {
+            val window = AndroidRect()
+            compose.activity.window.decorView.getWindowVisibleDisplayFrame(window)
+            val coordinates = resultNode.layoutInfo.coordinates
+            val origin = coordinates.localToScreen(Offset.Zero)
+            assertTrue(
+                "The complete customer action must be visible before selection",
+                origin.x >= window.left && origin.y >= window.top &&
+                    origin.x + coordinates.size.width <= window.right &&
+                    origin.y + coordinates.size.height <= window.bottom &&
+                    resultNode.boundsInRoot.width >= coordinates.size.width - 1f &&
+                    resultNode.boundsInRoot.height >= coordinates.size.height - 1f,
+            )
+        }
         retainedCustomer.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         val start = compose.onNodeWithTag("gaming-start-action")
         revealShiftDetailTarget(start, "Blocked Start")
@@ -509,14 +532,9 @@ class GamingInlineShiftWorkspaceUiTest {
         compose.waitForIdle()
         openingFloat.performTextReplacement("25")
         // Keep focus for the IME action, but apply only one compact-viewport constraint.
+        awaitEditorIme(visible = true)
         compose.runOnIdle { keyboard?.hide() }
-        compose.waitUntil(5_000L) {
-            compose.runOnIdle {
-                val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-                val ime = WindowInsetsCompat.Type.ime()
-                insets != null && !insets.isVisible(ime) && insets.getInsets(ime).bottom == 0
-            }
-        }
+        awaitEditorIme(visible = false)
         compose.runOnIdle { viewportHeight.value = 480.dp }
         compose.waitForIdle()
         val populatedFloat = compose.onNodeWithContentDescription("Opening float, 25")
