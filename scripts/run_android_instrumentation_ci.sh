@@ -851,6 +851,37 @@ if [[ "${status}" -eq 0 ]] && ! configure_frame_acceptance; then
   status=1
 fi
 
+# This opt-in check lives only on the disposable hosted proof branch.
+if [[ "${D_COMPANY_COMPACT_SHIFT_PROOF:-0}" == '1' ]]; then
+  [[ "${status}" -eq 0 ]] || exit "${status}"
+  proof_class='cloud.dcompany.erp.ui.screens.gaming.GamingInlineShiftWorkspaceUiTest'
+  proof_method='inlineShiftOwnsScrollableBodyAndReturnsExactDualFourSixtyMinuteDraft'
+  proof_status=0
+  for iteration in 1 2 3; do
+    run_connected_instrumentation_lane "compact-shift-${iteration}" \
+      "-Pandroid.testInstrumentationRunnerArguments.class=${proof_class}#${proof_method}" || proof_status=1
+  done
+  if ! python3 - "${shard_evidence_root}" "${proof_class}" "${proof_method}" <<'PY_PROOF'
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+root, classname, method = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+for iteration in range(1, 4):
+    reports = root.joinpath(f"compact-shift-{iteration}", "results").glob("TEST-*.xml")
+    tests = [case for report in reports for case in ET.parse(report).iter("testcase")]
+    if len(tests) != 1 or tests[0].get("classname") != classname or tests[0].get("name") != method:
+        raise SystemExit(f"Iteration {iteration} did not execute exactly the requested test")
+    if any(tests[0].find(tag) is not None for tag in ("skipped", "failure", "error")):
+        raise SystemExit(f"Iteration {iteration} did not pass")
+    print(f"Verified compact shift proof iteration {iteration}")
+PY_PROOF
+  then
+    proof_status=1
+  fi
+  exit "${proof_status}"
+fi
+
 if [[ "${status}" -eq 0 ]]; then
   if ! run_connected_instrumentation_lane \
     'gaming-board' \
