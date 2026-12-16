@@ -177,14 +177,30 @@ def verify_after(before, pre_fleet, after, post_fleet):
                 f"unexpected {name} catalogue delta")
 
 
-def verify_same_schema_before(before, fleet):
+def verify_successor_fleet(fleet, admission=None):
+    if admission is None:
+        FLEET["verify_fleet"](fleet, "0105")
+        return
+    original, row, prior = admission
+    selected = [item for item in fleet["nonzero_installations"] if item["installation_id"] == row["installation_id"]]
+    if selected:
+        FLEET["verify_fleet"](fleet, "0105", retained_row=row)
+        REQUIRE(fleet == original, "stopped fleet differs from reviewed two-item capture")
+    else:
+        FLEET["verify_fleet"](fleet, "0105")
+        REQUIRE(all(fleet[k] == original[k] for k in set(fleet) - FLEET["FLEET_OPAQUE"])
+                and all(fleet[k] == prior[k] for k in FLEET["FLEET_OPAQUE"]),
+                "stopped fleet differs from reviewed legacy queues after selected tablet sync")
+
+
+def verify_same_schema_before(before, fleet, *, admission=None):
     PREVIOUS["inventory"](before, "0105")
-    FLEET["verify_fleet"](fleet, "0105")
+    verify_successor_fleet(fleet, admission)
 
 
-def verify_same_schema_fleet(before, after):
-    FLEET["verify_fleet"](before, "0105")
-    FLEET["verify_fleet"](after, "0105")
+def verify_same_schema_fleet(before, after, *, admission=None):
+    verify_successor_fleet(before, admission)
+    verify_successor_fleet(after, admission)
     REQUIRE(before == after, "preserved tablet fleet differs")
 
 
@@ -202,11 +218,11 @@ def verify_same_schema_restore(before, restored):
     REQUIRE(all(before[key] == restored[key] for key in keys), "restored tables, sequences or triggers differ")
 
 
-def verify_same_schema_after(before, pre_fleet, after, post_fleet):
-    verify_same_schema_before(before, pre_fleet)
-    verify_same_schema_before(after, post_fleet)
+def verify_same_schema_after(before, pre_fleet, after, post_fleet, *, admission=None):
+    verify_same_schema_before(before, pre_fleet, admission=admission)
+    verify_same_schema_before(after, post_fleet, admission=admission)
     REQUIRE(before == after, "same-schema upgrade changed the quiesced PostgreSQL inventory")
-    verify_same_schema_fleet(pre_fleet, post_fleet)
+    verify_same_schema_fleet(pre_fleet, post_fleet, admission=admission)
 
 
 def image_override(attestation, retained, *, version="3.1.79"):
@@ -233,6 +249,10 @@ def main():
     successor = parser.add_mutually_exclusive_group()
     successor.add_argument("--same-schema-successor", action="store_const", const=90, dest="successor_build")
     successor.add_argument("--successor-build", type=int, choices=(90, 91))
+    parser.add_argument("--build91-manifest", type=Path)
+    parser.add_argument("--build91-manifest-sha256")
+    parser.add_argument("--candidate-revision")
+    parser.add_argument("--candidate-archive-sha256")
     sub = parser.add_subparsers(dest="mode", required=True)
     commands = {
         "pre": (verify_before, ("before", "pre_fleet")),
@@ -251,7 +271,7 @@ def main():
     function, fields = commands[args.mode]
     release = f"Build {args.successor_build or 72}"
     if args.successor_build:
-        version = {90: "3.1.84", 91: "3.1.93"}[args.successor_build]
+        version = {90: "3.1.84", 91: "3.1.94"}[args.successor_build]
         function = {
             "pre": verify_same_schema_before,
             "restore": verify_same_schema_restore,
@@ -261,7 +281,24 @@ def main():
             "compose": lambda *values: verify_compose(*values, version=version),
         }.get(args.mode, function)
     try:
-        result = function(*(PREVIOUS["read"](getattr(args, field)) for field in fields))
+        options = (args.build91_manifest, args.build91_manifest_sha256, args.candidate_revision, args.candidate_archive_sha256)
+        kwargs = {}
+        if any(options):
+            REQUIRE(all(options) and args.successor_build == 91, "retained-work options require the full Build 91 binding")
+            if args.mode in {"pre", "fleet-equal", "post"}:
+                runtime = run_path(str(SCRIPTS / "verify-build72-upgrade-runtime.py"))
+                record, _ = runtime["inputs"](args.build91_manifest, args.candidate_revision, args.build91_manifest_sha256, build=91)
+                REQUIRE(record["candidate_source_archive_sha256"] == args.candidate_archive_sha256, "candidate archive differs")
+                if record["schema_version"] == 2:
+                    proof, _ = runtime["reviewed_retention"](record)
+                    prior = runtime["checked_document"](record["reviewed_prior_fleet"], record["reviewed_prior_fleet_sha256"])
+                    original = runtime["checked_document"](proof["reviewed_fleet"], proof["reviewed_fleet_sha256"])
+                    FLEET["verify_fleet"](prior, "0105")
+                    REQUIRE([r for r in original["nonzero_installations"] if r != proof["selected_row"]]
+                            == prior["nonzero_installations"] and all(original[k] == prior[k] for k in FLEET["FLEET_GUARD_HASHES"]),
+                            "reviewed retained fleet differs from predecessor legacy rows or guard")
+                    kwargs["admission"] = (original, proof["selected_row"], prior)
+        result = function(*(PREVIOUS["read"](getattr(args, field)) for field in fields), **kwargs)
     except (KeyError, OSError, TypeError):
         parser.exit(1, f"{release} transition refused: unreadable or invalid evidence.\n")
     except ValueError as error:

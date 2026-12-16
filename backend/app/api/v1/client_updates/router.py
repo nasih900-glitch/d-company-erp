@@ -485,6 +485,12 @@ async def activate_android_release(
         )
         return _read(candidate)
 
+    if (candidate.version_code, candidate.version_name) == (91, "3.1.94"):
+        from app.services.client_updates.build91_admission import verify_before_activation
+
+        if settings.android_min_supported_version_code > 90:
+            raise ConflictError("Build 91 may only be offered as an optional update to Build 90.")
+        await verify_before_activation(session, candidate, tenant.company_id)
     now = datetime.now(UTC)
     active_releases = (
         (

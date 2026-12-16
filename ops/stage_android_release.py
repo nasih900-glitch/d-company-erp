@@ -573,19 +573,21 @@ def _inspect_running_release(payload: dict[str, Any]) -> dict[str, Any]:
     if version == "3.1.86":
         raise AndroidReleaseStagingError("Build 91 version 3.1.86 is superseded by the original GTA release")
     if version == "3.1.87":
-        raise AndroidReleaseStagingError("Build 91 version 3.1.87 is superseded by the 3.1.93 release candidate")
+        raise AndroidReleaseStagingError("Build 91 version 3.1.87 is superseded by the 3.1.94 release candidate")
     if version == "3.1.88":
-        raise AndroidReleaseStagingError("Build 91 version 3.1.88 is superseded by the 3.1.93 release candidate")
+        raise AndroidReleaseStagingError("Build 91 version 3.1.88 is superseded by the 3.1.94 release candidate")
     if version == "3.1.89":
-        raise AndroidReleaseStagingError("Build 91 version 3.1.89 is superseded by the 3.1.93 release candidate")
+        raise AndroidReleaseStagingError("Build 91 version 3.1.89 is superseded by the 3.1.94 release candidate")
     if version == "3.1.90":
-        raise AndroidReleaseStagingError("Build 91 version 3.1.90 is superseded by the 3.1.93 release candidate")
+        raise AndroidReleaseStagingError("Build 91 version 3.1.90 is superseded by the 3.1.94 release candidate")
     if version == "3.1.91":
-        raise AndroidReleaseStagingError("Build 91 version 3.1.91 is superseded by the 3.1.93 release candidate")
+        raise AndroidReleaseStagingError("Build 91 version 3.1.91 is superseded by the 3.1.94 release candidate")
     if version == "3.1.92":
-        raise AndroidReleaseStagingError("Build 91 version 3.1.92 is superseded by the 3.1.93 release candidate")
-    if version == "3.1.93" or code == 91:
-        if version != "3.1.93" or type(code) is not int or code != 91:
+        raise AndroidReleaseStagingError("Build 91 version 3.1.92 is superseded by the 3.1.94 release candidate")
+    if version == "3.1.93":
+        raise AndroidReleaseStagingError("Build 91 version 3.1.93 is superseded by the 3.1.94 release candidate")
+    if version == "3.1.94" or code == 91:
+        if version != "3.1.94" or type(code) is not int or code != 91:
             raise AndroidReleaseStagingError("Build 91 staging requires its exact Android version pair")
     if version == "3.1.80" or code == 87:
         raise AndroidReleaseStagingError("Build 87 is a superseded unsigned candidate")
@@ -845,7 +847,7 @@ def _validated_registration_receipt(
 
 
 def _register_staged_release_on_host(
-    remote_root: str, manifest: dict[str, Any], *, project_name: str | None = None,
+    remote_root: str, manifest: dict[str, Any], *, project_name: str | None = None, admission: dict | None = None,
 ) -> dict[str, Any]:
     root = _validated_runtime_root(remote_root)
     project = ["-p", project_name] if project_name is not None else []
@@ -866,10 +868,12 @@ def _register_staged_release_on_host(
         "--manifest",
         "-",
     ]
+    if admission is not None:
+        command.append("--build91-admission")
     try:
         result = subprocess.run(
             command,
-            input=canonical_json(manifest),
+            input=canonical_json(manifest if admission is None else {"manifest": manifest, "admission": admission}),
             check=True,
             capture_output=True,
             timeout=180,
@@ -1475,7 +1479,11 @@ def _remote_action(
             if "deployment_receipt_sha256" in final_runtime:
                 if any(manifest.get(key) != payload.get(key) for key in ("version_code", "version_name", "source_git_sha")):
                     raise AndroidReleaseStagingError("Build 72 registry identity differs from the accepted deployment")
-                registered = _register_staged_release_on_host(root, manifest, project_name=final_runtime["project_name"])
+                registration = {"project_name": final_runtime["project_name"]}
+                if manifest.get("version_name") == "3.1.94" and manifest.get("version_code") == 91:
+                    verifier = Path(__file__).resolve().parents[1] / "infra/scripts/verify-build72-upgrade-runtime.py"
+                    registration["admission"] = run_path(str(verifier))["activation_admission"](Path(root), manifest)
+                registered = _register_staged_release_on_host(root, manifest, **registration)
             else:
                 registered = _register_staged_release_on_host(root, manifest)
         return {

@@ -2035,3 +2035,59 @@ async def test_fixed_tariff_types_fail_closed_when_tenant_has_no_catalog(
 
     assert response.status_code == 422, response.text
     assert "requires a fixed-price tariff package" in response.json()["error"]["message"]
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_retained_build90_send_and_payment_retry_create_one_order_and_settlement(
+    client, session, seed_owner
+):
+    """A lost send or tender response can be replayed by the updated tablet."""
+    seed_owner["company"].gstin = "32AAAAA0000A1Z5"
+    seed_owner["branch"].state_code = "32"
+    station = _station(seed_owner, "ps5", 1)
+    session.add(station)
+    await session.commit()
+    packages = await _install_tariff(session, seed_owner)
+    token = await _login(client, email=seed_owner["owner"].email, password=seed_owner["password"])
+    shift_id = await _open_shift(client, seed_owner, token)
+    started, stopped, _ = await _start_stop_send(
+        client,
+        seed_owner,
+        token=token,
+        station=station,
+        shift_id=shift_id,
+        package=packages["standard-single-session-60m"],
+        player_count=1,
+    )
+    # Simulate losing the first send response. Recover **only** from the saved
+    # gaming session identity. Both the old wire shape and new included-order
+    # response must discover the one original held bill.
+    send_url = f"/api/v1/gaming/sessions/{started['id']}/send-to-pos"
+    for build, query in ((90, ""), (91, "?include_order=true")):
+        response = await client.post(
+            send_url + query,
+            headers={
+                **_headers(seed_owner, token, key=f"retained-send-{build}:{uuid4()}"),
+                "X-Client-Version-Code": str(build),
+            },
+        )
+        assert response.status_code == 201, response.text
+        if build == 90:
+            held_id = response.json()["order_id"]
+        else:
+            assert response.json()["order_id"] == held_id
+    held = await client.get(f"/api/v1/pos/orders/{held_id}", headers=_headers(seed_owner, token))
+    assert held.status_code == 200 and held.json()["status"] == "held"
+    amount = stopped["amount_minor"]
+    # This helper submits the old payment again with the same key and
+    # already-consumed checkout claim after the first server commit.
+    await _claim_and_pay(
+        client, seed_owner, token=token, order_id=held_id, method="upi", amount_minor=amount
+    )
+    orders = (await session.scalars(select(Order).where(Order.shift_id == shift_id))).all()
+    payments = (await session.scalars(select(Payment).where(Payment.shift_id == shift_id))).all()
+    assert [(str(order.id), order.status) for order in orders] == [(held_id, "paid")]
+    assert [(str(pay.order_id), pay.method, pay.amount_minor) for pay in payments] == [
+        (held_id, "upi", amount)
+    ]

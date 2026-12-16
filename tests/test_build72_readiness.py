@@ -800,3 +800,124 @@ def test_build91_accepts_only_the_corrected_build90_deployment_receipt(monkeypat
     args.source_revision = UPGRADE_RUNTIME["BUILD86_REVISION"]
     with pytest.raises(ValueError, match="accepted Build 90 receipt"):
         verify(args, record)
+
+
+@pytest.fixture
+def retained_capture(evidence, normally_closed_tablet):
+    current = evidence[0]
+    tablet = normally_closed_tablet
+    tablet.update(version_code=90, version_name="3.1.84", pending_outbox_count=2)
+    tablet["close_fence"]["normal_close"]["client_version_code"] = 90
+    current["fleet"]["database_revision"] = "0105"
+    prior = copy.deepcopy(current["fleet"])
+    row = {key: tablet[key] for key in READINESS["TABLET_REPORT_FIELDS"] | {"company_id", "terminal_id"}}
+    row["row_id"] = "66666666-4444-4444-8444-444444444444"
+    projection = ("row_id", "installation_id", "company_id", "terminal_id", "platform", "version_name",
+                  "version_code", "pending_outbox_count", "last_successful_sync_at", "last_seen_at")
+    row["identity_sha256"] = hashlib.sha256("\x1f".join(str(row[key]) for key in projection).encode()).hexdigest()
+    fleet = current["fleet"]
+    fleet["nonzero_installations"].append(row)
+    fleet["nonzero_installations_identity_sha256"] = hashlib.sha256(
+        "\n".join(item["identity_sha256"] for item in fleet["nonzero_installations"]).encode()
+    ).hexdigest()
+    fleet["pending_outbox_count"] += 2
+    fleet["nonzero_installation_count"] += 1
+    proof = {"selected_row": copy.deepcopy(row), "reviewed_fleet": "/test/reviewed", "reviewed_fleet_sha256": "d" * 64,
+             "shift_id": tablet["close_fence"]["shift"]["id"], "close_audit_id": tablet["close_fence"]["normal_close"]["id"]}
+    return current, prior, proof
+
+
+@pytest.mark.parametrize("drift", ["", "wrong-selected", "row", "telescoped", "legacy", "guard", "all-installations",
+                                   "close-audit", "new-shift", "fresh-partial", "busy", "zero-lane", "different-build"])
+def test_successor_release_gate_consumes_original_nonzero_telemetry(retained_capture, monkeypatch, drift):
+    current, prior, proof = retained_capture
+    live_proof = copy.deepcopy(current["fleet"])
+    verify = UPGRADE_RUNTIME["verify_successor_capture"]
+    monkeypatch.setitem(verify.__globals__, "reviewed_retention", lambda _: (proof, {}))
+    monkeypatch.setitem(verify.__globals__, "checked_document",
+                        lambda path, sha: prior if path == "/test/prior" else live_proof)
+    record = {"schema_version": 2, "tablet_installation_id": TABLET, "reviewed_prior_fleet": "/test/prior",
+              "reviewed_prior_fleet_sha256": "a" * 64}
+    reviewed = {"candidate_images": {k: v for k, v in current["image_ids"].items() if k != "redis"},
+                "retained_redis": {"redis": {"image_id": current["image_ids"]["redis"]}}}
+    bus, fleet, tablet = current["business_quiescence"], current["fleet"], current["current_tablet"]
+    if drift == "wrong-selected":
+        record["tablet_installation_id"] = "99999999-1111-4111-8111-111111111111"
+    elif drift == "row":
+        proof["selected_row"]["identity_sha256"] = "b" * 64
+    elif drift == "telescoped":
+        # Aggregate pending can stay constant even if individual queues move.
+        fleet["nonzero_installations"][-1]["pending_outbox_count"] = 1
+        fleet["nonzero_installations"][0]["pending_outbox_count"] += 1
+    elif drift == "legacy":
+        prior["nonzero_installations"] = []
+    elif drift == "guard":
+        fleet["client_installation_guard_function_sha256"] = "f" * 64
+    elif drift == "all-installations":
+        fleet["all_installations_identity_sha256"] = "a" * 64
+    elif drift == "close-audit":
+        proof["close_audit_id"] += 1
+    elif drift == "new-shift":
+        tablet["close_fence"]["later_shift_count"] = 1
+    elif drift == "fresh-partial":
+        tablet["pending_outbox_count"] = 0
+    elif drift == "busy":
+        bus["active_or_paused_gaming_sessions"] = 1
+    elif drift == "zero-lane":
+        record["schema_version"] = 1
+    if drift:
+        with pytest.raises(ValueError):
+            verify(current, record, reviewed, build=90 if drift == "different-build" else 91)
+    else:
+        original = copy.deepcopy((current, prior, proof))
+        verify(current, record, reviewed, build=91)
+        assert (current, prior, proof) == original
+        assert tablet["pending_outbox_count"] == 2
+
+
+@pytest.mark.parametrize("change", ["", "stale", "tenant", "superseded", "other-pending", "missing-row"])
+def test_retained_lane_accepts_only_genuine_later_selected_zero(retained_capture, change):
+    current, prior, proof = retained_capture
+    original = copy.deepcopy(current["fleet"])
+    current["fleet"] = copy.deepcopy(prior)
+    tablet = current["current_tablet"]
+    tablet.update(pending_outbox_count=0, last_successful_sync_at="2026-11-17T10:27:00Z",
+                  last_seen_at="2026-11-17T10:28:00Z")
+    if change == "stale":
+        tablet["last_successful_sync_at"] = proof["selected_row"]["last_successful_sync_at"]
+    elif change == "tenant":
+        tablet["company_id"] = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    elif change == "superseded":
+        tablet["close_fence"]["later_shift_count"] = 1
+    elif change == "other-pending":
+        current["fleet"]["pending_outbox_count"] += 1
+    elif change == "missing-row":
+        current["fleet"]["all_installations_identity_sha256"] = "e" * 64
+    verify = UPGRADE_RUNTIME["RETAINED"]["verify_live"]
+    if change:
+        with pytest.raises(ValueError):
+            verify(current, prior, original, proof, TABLET)
+    else:
+        verify(current, prior, original, proof, TABLET)
+        assert proof["selected_row"]["pending_outbox_count"] == 2
+        assert current["current_tablet"]["pending_outbox_count"] == 0
+
+
+@pytest.mark.parametrize("drained", [False, True])
+def test_quiesced_transition_keeps_pinned_fleet_through_copy_restore_and_post(retained_capture, monkeypatch, drained):
+    current, prior, proof = retained_capture
+    transition = run_path(str(SCRIPTS / "verify-build72-transition.py"))
+    # PostgreSQL inventory validation is independently exercised by migration tests.
+    monkeypatch.setitem(transition["PREVIOUS"], "inventory", lambda inventory, head: None)
+    before = {"database_identity": {"system_identifier": "123"}}
+    approved = (copy.deepcopy(current["fleet"]), proof["selected_row"], prior)
+    fleet = copy.deepcopy(prior if drained else current["fleet"])
+    transition["verify_same_schema_before"](before, fleet, admission=approved)
+    transition["verify_same_schema_fleet"](fleet, copy.deepcopy(fleet), admission=approved)
+    transition["verify_same_schema_after"](before, fleet, copy.deepcopy(before), copy.deepcopy(fleet), admission=approved)
+    if not drained:
+        with pytest.raises(ValueError):
+            transition["verify_same_schema_before"](before, fleet)
+    changed = {**fleet, "all_installations_identity_sha256": "f" * 64}
+    with pytest.raises(ValueError):
+        transition["verify_same_schema_after"](before, fleet, before, changed, admission=approved)

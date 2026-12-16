@@ -18,6 +18,7 @@ import tempfile
 
 SCRIPTS = Path(__file__).resolve().parent
 READY = run_path(str(SCRIPTS / "verify-build72-readiness.py"))
+RETAINED = run_path(str(SCRIPTS / "verify-build91-retained-work.py"))
 require = READY["require"]
 read_root_document = READY["read_root_document"]
 PG_MOUNT = "/var/lib/postgresql/data"
@@ -28,7 +29,7 @@ RELEASE_VERSION = "3.1.79"
 RELEASE_BUILD = 86
 RELEASE_SCHEMA = "0105"
 CANDIDATE_SERVICES = ("postgres", "backend", "frontend", "caddy")
-RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 90: "3.1.84", 91: "3.1.93"}
+RETAINED_REDIS_RELEASES = {RELEASE_BUILD: RELEASE_VERSION, 90: "3.1.84", 91: "3.1.94"}
 BUILD86_REVISION = "88f6c94c10065206c7433bf42b90b84fe254ca1e"
 PREDECESSORS = {
     90: (86, BUILD86_REVISION),
@@ -52,14 +53,19 @@ def inputs(path: Path, revision: str, digest: str | None, *, build: int = RELEAS
         fixed_sha(record["predecessor_receipt_sha256"], "accepted predecessor receipt checksum")
     else:
         fields.update(("reviewed_runtime", "reviewed_runtime_sha256"))
+    retained_lane = build == 91 and type(record.get("schema_version")) is int and record["schema_version"] == 2
+    if retained_lane:
+        fields.update(("retained_work_evidence", "retained_work_evidence_sha256"))
     READY["check_fields"](record, fields, "upgrade evidence")
     fixed_sha(revision, "candidate revision", size=40)
-    require(type(record["schema_version"]) is int and record["schema_version"] == 1
+    require(type(record["schema_version"]) is int and (record["schema_version"] == 1 or retained_lane)
             and record["candidate_revision"] == revision, "upgrade evidence is for another source revision")
     require(READY["canonical_uuid"](record["tablet_installation_id"]), "invalid selected tablet")
     paths = ("reviewed_prior_fleet", "owner_credential_file") if build in PREDECESSORS else (
         "reviewed_runtime", "reviewed_prior_fleet", "owner_credential_file",
     )
+    if retained_lane:
+        paths += ("retained_work_evidence",)
     for key in paths:
         value = record[key]
         require(isinstance(value, str) and value and not any(char in value for char in "\0\n\r\t"),
@@ -69,6 +75,8 @@ def inputs(path: Path, revision: str, digest: str | None, *, build: int = RELEAS
     fixed_sha(record["candidate_source_archive_sha256"], "candidate source archive checksum")
     for key in fields & {"reviewed_runtime", "reviewed_prior_fleet"}:
         fixed_sha(record[f"{key}_sha256"], "reviewed input checksum")
+    if retained_lane:
+        reviewed_retention(record)
     return record, actual_sha
 
 
@@ -231,6 +239,8 @@ def write_deployment_receipt(args, reviewed: dict) -> None:
         "database_head": RELEASE_SCHEMA, "project": args.project, "repo_root": deployment_root(args.repo_root),
         "candidate_images": expected, "retained_redis": retained, "redis_receipt_sha256": reviewed["redis_receipt_sha256"],
     }
+    if build == 91:
+        payload.update(schema_version=2, upgrade_evidence=str(args.manifest), upgrade_evidence_sha256=args.manifest_sha256)
     lock_support = run_path(str(SCRIPTS / "production_install_lock.py"))
     lock_support["ensure_private_state_directories"](state_subdirectory_names=(INSTALL_RECEIPTS.name,))
     destination = deployment_receipt_path(args.revision)
@@ -258,8 +268,8 @@ def read_deployment_receipt(root: Path, revision: str, build: int) -> tuple[dict
     READY["check_fields"](receipt, {
         "schema_version", "version_code", "version_name", "source_git_sha", "source_archive_sha256",
         "database_head", "project", "repo_root", "candidate_images", "retained_redis", "redis_receipt_sha256",
-    }, f"accepted Build {build} deployment")
-    require(type(receipt["schema_version"]) is int and receipt["schema_version"] == 1
+    } | ({"upgrade_evidence", "upgrade_evidence_sha256"} if build == 91 else set()), f"accepted Build {build} deployment")
+    require(type(receipt["schema_version"]) is int and receipt["schema_version"] == (2 if build == 91 else 1)
             and type(receipt["version_code"]) is int and receipt["version_code"] == build
             and receipt["version_name"] == version and receipt["source_git_sha"] == revision
             and receipt["database_head"] == RELEASE_SCHEMA and receipt["repo_root"] == deployment_root(root),
@@ -280,6 +290,41 @@ def staging_identity(root: Path, revision: str, *, build: int = RELEASE_BUILD) -
     redis = verify_retained_redis(project, receipt["retained_redis"], receipt["redis_receipt_sha256"])
     verify_live_schema(project, expected["postgres"])
     return project, expected, redis, digest
+
+
+def activation_admission(root: Path, registry: dict) -> dict:
+    revision = registry["source_git_sha"]
+    receipt, _ = read_deployment_receipt(root, revision, 91)
+    record, evidence_sha = inputs(Path(receipt["upgrade_evidence"]), revision, receipt["upgrade_evidence_sha256"], build=91)
+    require(receipt["source_archive_sha256"] == record["candidate_source_archive_sha256"],
+            "frozen deployment archive differs from reviewed admission")
+    if record["schema_version"] == 2:
+        _proof, ci = reviewed_retention(record)
+        require(registry["apk_sha256"] == ci["apk_sha256"] and registry["apk_size_bytes"] == ci["apk_size_bytes"]
+                and registry["update_url"] == ci["apk_download_url"]
+                and registry["apk_signing_cert_sha256"] == ci["signing_certificate_sha256"]
+                and registry["source_release_ref"] == ci["release_ref"]
+                and str(registry["source_workflow_run_id"]) == ci["workflow_run_id"]
+                and str(registry["source_workflow_run_attempt"]) == ci["workflow_run_attempt"],
+                "staged APK is not the signed release that retained offline work")
+    postgres = service(receipt["project"], "postgres")
+    require(process_is_running(postgres) and postgres["Image"] == receipt["candidate_images"]["postgres"],
+            "staging PostgreSQL differs from accepted deployment")
+    selected = record["tablet_installation_id"]
+    before = tablet(postgres["Id"], selected, build86_start_work=True)
+    business = query(postgres["Id"], (SCRIPTS / "verify-production-business-quiescence.sql").read_text())
+    fleet = query(postgres["Id"], (SCRIPTS / "verify-build45-pending-state.sql").read_text())
+    after = tablet(postgres["Id"], selected, build86_start_work=True)
+    READY["verify_tablet_capture_pair"](before, after)
+    verify_queue_capture({"business_quiescence": business, "fleet": fleet, "current_tablet": after,
+                          "captured_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}, record, build=91)
+    def digest(document):
+        return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    return {"company_id": after["company_id"], "terminal_id": after["terminal_id"], "installation_id": selected,
+            "tablet_sha256": digest({k: v for k, v in after.items() if k != "observed_at"}),
+            "fleet_sha256": digest(fleet), "business_sha256": digest(business),
+            "evidence_sha256": evidence_sha, "registry_sha256": digest(registry)}
 
 
 def verify_backend_connections(container: dict, compose: dict) -> None:
@@ -375,12 +420,28 @@ def verify_successor_capture(current: dict, record: dict, reviewed: dict, *, bui
     require(current["image_ids"] == {**reviewed["candidate_images"],
                                      "redis": reviewed["retained_redis"]["redis"]["image_id"]},
             "predecessor running images differ from the accepted deployment")
+    verify_queue_capture(current, record, build=build)
+
+
+def reviewed_retention(record: dict) -> tuple[dict, dict]:
+    proof = checked_document(record["retained_work_evidence"], record["retained_work_evidence_sha256"])
+    manifest = RETAINED["verify_artifacts"](proof, record, checked_document)
+    return proof, manifest
+
+
+def verify_queue_capture(current: dict, record: dict, *, build: int) -> None:
     quiescence = run_path(str(SCRIPTS / "verify-production-business-quiescence.py"))
     quiescence["verify_state"](current["business_quiescence"])
     fleet = current["fleet"]
     prior = checked_document(record["reviewed_prior_fleet"], record["reviewed_prior_fleet_sha256"])
-    READY["verify_fleet"](fleet, RELEASE_SCHEMA)
     READY["verify_fleet"](prior, RELEASE_SCHEMA)
+    if record.get("schema_version") == 2:
+        require(build == 91, "retained-work lane is only reviewed for Build 91")
+        proof, _manifest = reviewed_retention(record)
+        original = checked_document(proof["reviewed_fleet"], proof["reviewed_fleet_sha256"])
+        RETAINED["verify_live"](current, prior, original, proof, record["tablet_installation_id"])
+        return
+    READY["verify_fleet"](fleet, RELEASE_SCHEMA)
     require(all(fleet[key] == prior[key] for key in READY["FLEET_OPAQUE"] | READY["FLEET_GUARD_HASHES"]),
             "reviewed historical queues or their write guard changed")
     # A tablet may still run Build 86 after its server has offered Build 90.

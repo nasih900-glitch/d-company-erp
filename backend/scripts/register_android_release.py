@@ -78,7 +78,9 @@ def _parse_manifest(payload: bytes) -> AndroidReleaseManifest:
         raise SystemExit("Manifest validation failed for: " + ", ".join(fields)) from exc
 
 
-async def register(manifest: AndroidReleaseManifest) -> dict[str, object]:
+async def register(
+    manifest: AndroidReleaseManifest, *, admission: dict | None = None
+) -> dict[str, object]:
     settings = get_settings()
     if manifest.version_code < settings.android_min_supported_version_code:
         raise SystemExit("Release version is below ANDROID_MIN_SUPPORTED_VERSION_CODE.")
@@ -124,10 +126,12 @@ async def register(manifest: AndroidReleaseManifest) -> dict[str, object]:
         )
         existing = (
             await session.execute(
-                select(AndroidRelease).where(
+                select(AndroidRelease)
+                .where(
                     AndroidRelease.channel == manifest.channel,
                     AndroidRelease.version_code == manifest.version_code,
                 )
+                .with_for_update()
             )
         ).scalar_one()
         same = (
@@ -138,6 +142,14 @@ async def register(manifest: AndroidReleaseManifest) -> dict[str, object]:
             raise SystemExit(
                 "A release with this channel/version already exists with different metadata."
             )
+        if (manifest.version_code, manifest.version_name) == (91, "3.1.94"):
+            from app.services.client_updates.build91_admission import seal
+
+            if admission is None:
+                raise SystemExit("The reviewed Build 91 staging receipt is required.")
+            await seal(session, existing, admission)
+        elif admission is not None:
+            raise SystemExit("This release does not accept Build 91 admission evidence.")
         await session.commit()
         return {
             "id": str(existing.id),
@@ -153,9 +165,22 @@ def main() -> None:
         required=True,
         help="Strict JSON manifest path, or '-' to read it from stdin.",
     )
+    parser.add_argument(
+        "--build91-admission",
+        action="store_true",
+        help="Read reviewed Build 91 admission and manifest together.",
+    )
     args = parser.parse_args()
-    manifest = _parse_manifest(_manifest_bytes(args.manifest))
-    result = asyncio.run(register(manifest))
+    payload = _manifest_bytes(args.manifest)
+    admission = None
+    if args.build91_admission:
+        envelope = json.loads(payload, object_pairs_hook=_reject_duplicate_keys)
+        if not isinstance(envelope, dict) or set(envelope) != {"manifest", "admission"}:
+            raise SystemExit("Invalid Build 91 admission envelope.")
+        payload = json.dumps(envelope["manifest"]).encode()
+        admission = envelope["admission"]
+    manifest = _parse_manifest(payload)
+    result = asyncio.run(register(manifest, admission=admission))
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
 
 

@@ -1385,13 +1385,13 @@ class AndroidReleaseStagingTest(unittest.TestCase):
 
     def test_build91_requires_matching_package_and_deployment_receipt(self):
         with patch.object(staging, "run_path") as verifier, patch.object(staging, "inspect_release_pair") as inspect:
-            for version, code in (("3.1.93", 89), ("3.1.85", 91), ("3.1.86", 91), ("3.1.87", 91), ("3.1.88", 91), ("3.1.89", 91), ("3.1.90", 91), ("3.1.91", 91), ("3.1.92", 91), ("3.1.93", 91.0)):
+            for version, code in (("3.1.94", 89), ("3.1.85", 91), ("3.1.86", 91), ("3.1.87", 91), ("3.1.88", 91), ("3.1.89", 91), ("3.1.90", 91), ("3.1.91", 91), ("3.1.92", 91), ("3.1.93", 91), ("3.1.94", 91.0)):
                 with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "exact Android version pair|release gates|superseded"):
                     staging._inspect_running_release({"version_name": version, "version_code": code})
             verifier.assert_not_called()
             verifier.return_value["staging_identity"].side_effect = ValueError("unverified receipt")
             with self.assertRaisesRegex(staging.AndroidReleaseStagingError, "Exact Build 91 deployment"):
-                staging._inspect_running_release({"version_name": "3.1.93", "version_code": 91, "source_git_sha": "1" * 40})
+                staging._inspect_running_release({"version_name": "3.1.94", "version_code": 91, "source_git_sha": "1" * 40})
             verifier.return_value["staging_identity"].assert_called_once_with(
                 Path(staging.DEFAULT_REMOTE_ROOT), "1" * 40, build=91,
             )

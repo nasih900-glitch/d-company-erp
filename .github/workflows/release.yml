@@ -174,7 +174,19 @@ jobs:
           ENV: test
           DATABASE_URL: postgresql+psycopg://erp:erp@localhost:5432/erp_test
           REDIS_URL: redis://localhost:6379/0
-        run: pytest
+        run: pytest --junitxml="$RUNNER_TEMP/build91-backend-junit.xml"
+      - name: Verify retained-work replay cases for Build 91
+        run: |
+          python3 scripts/build91_replay_receipt.py "$RUNNER_TEMP/build91-backend-junit.xml" \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RUNNER_TEMP/build91-replay.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build91-replay-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/build91-replay.json
+            ${{ runner.temp }}/build91-backend-junit.xml
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
